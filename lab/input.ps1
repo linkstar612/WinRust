@@ -1,5 +1,5 @@
-# The tray with three input languages: English, Japanese and Chinese, each in the modes its input method has. Both shells take the same
-# pictures: the bar's right end, the window in front is Notepad.
+# The tray with two input languages, English and Japanese with its method's modes, and with a program that uses the microphone. Both
+# shells take the same pictures; the window in front is Notepad.
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -17,21 +17,41 @@ public static class Input {
   public static void Switch(IntPtr h, string id) { PostMessageW(h, 0x50, IntPtr.Zero, LoadKeyboardLayoutW(id, 1)); }
   public static string Now(IntPtr h) { return GetKeyboardLayout(GetWindowThreadProcessId(h, IntPtr.Zero)).ToInt64().ToString("x"); }
   static long Ask(IntPtr h, int what, int value) { IntPtr r; return SendMessageTimeoutW(ImmGetDefaultIMEWnd(h), 0x283, (IntPtr)what, (IntPtr)value, 2, 500, out r) == IntPtr.Zero ? -1 : r.ToInt64(); }
-  public static string Mode(IntPtr h, int open, int conversion) { Ask(h, 6, open); if (open != 0) Ask(h, 2, conversion); System.Threading.Thread.Sleep(300); return "open " + Ask(h, 5, 0) + ", conversion " + Ask(h, 1, 0); }
+  public static string Mode(IntPtr h, int open, int conversion) { if (open >= 0) Ask(h, 6, open); if (open > 0) Ask(h, 2, conversion); System.Threading.Thread.Sleep(300); return "open " + Ask(h, 5, 0) + ", conversion " + Ask(h, 1, 0); }
 }
 '@
 function Add-Languages {
-  $w = [Diagnostics.Stopwatch]::StartNew()
-  foreach ($t in 'ja-JP', 'zh-CN') { try { $r = Add-WindowsCapability -Online -Name "Language.Basic~~~$t~0.0.1.0"; "$t added after $([math]::Round($w.Elapsed.TotalSeconds)) s, restart needed: $($r.RestartNeeded)" } catch { "$t not added: $($_.Exception.Message)" } }
-  $l = New-WinUserLanguageList 'en-US'; $l.Add('ja-JP'); $l.Add('zh-Hans-CN'); Set-WinUserLanguageList $l -Force; Start-Sleep -Seconds 3
-  "layouts: $([Input]::Layouts()); $((Get-WinUserLanguageList | ForEach-Object { "$($_.LanguageTag) $($_.InputMethodTips -join ',')" }) -join ' | ')"
+  # Google's Japanese input method: Windows' own is part of a language pack, and that was not there after 15 minutes
+  $ProgressPreference = 'SilentlyContinue'; $w = [Diagnostics.Stopwatch]::StartNew(); $msi = "$env:RUNNER_TEMP\input.msi"
+  Invoke-WebRequest 'https://edgedl.me.gvt1.com/edgedl/release2/misc/adgy2mhczyv34wo6gkbhvii3lkuq_2.30.5620.0/GoogleJapaneseInput64-2.30.5620.0.msi' -OutFile $msi -UseBasicParsing
+  $h = (Get-FileHash $msi -Algorithm SHA256).Hash
+  if ($h -ne '0EF20E403A4560A9ABBDD4ED21CF976B056CA6DC6330E805E35188A5A9D4EA10') { throw "the input method's setup has another hash: $h" }
+  $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /norestart" -PassThru -Wait
+  $l = New-WinUserLanguageList 'en-US'; $l.Add('ja-JP'); $l[1].InputMethodTips.Clear()
+  $l[1].InputMethodTips.Add('0411:{D5A86FD5-5308-47EA-AD16-9C4EB160EC3C}{773EB24E-CA1D-4B1B-B420-FA985BB0B80D}'); Set-WinUserLanguageList $l -Force; Start-Sleep -Seconds 3
+  "input method: setup exit $($p.ExitCode) after $([math]::Round($w.Elapsed.TotalSeconds)) s; layouts: $([Input]::Layouts()); $((Get-WinUserLanguageList | ForEach-Object { "$($_.LanguageTag) $($_.InputMethodTips -join ',')" }) -join ' | ')"
+}
+# What Windows writes when a program starts to use the microphone, and when it stops.
+function Set-Recording([string]$exe, [bool]$on) {
+  $k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged\$($exe -replace '\\', '#')")
+  $now = [DateTime]::UtcNow.ToFileTimeUtc()
+  if ($on) { $k.SetValue('LastUsedTimeStart', $now, 'QWord'); $k.SetValue('LastUsedTimeStop', [long]0, 'QWord') } else { $k.SetValue('LastUsedTimeStop', $now, 'QWord') }
+  $k.Close()
 }
 function Save-Inputs {
   $pad = [Desk]::All() | Where-Object { $_.Class -eq 'Notepad' -and $_.Visible } | Select-Object -First 1
   [Desk]::Click($pad.R.L + 300, $pad.R.T + 10, $false); Start-Sleep -Milliseconds 800
-  foreach ($c in @('en', '00000409', 0, 0), @('ja-a', '00000411', 0, 0), @('ja-hiragana', '00000411', 1, 0x19), @('ja-katakana', '00000411', 1, 0x1B), @('ja-half', '00000411', 1, 0x13), @('ja-wide', '00000411', 1, 0x18), @('zh-native', '00000804', 1, 0x401), @('zh-latin', '00000804', 1, 0x400)) {
+  foreach ($c in @('en', '00000409', 0, 0), @('ja-a', '00000411', 0, 0), @('ja-hiragana', '00000411', 1, 0x19), @('ja-katakana', '00000411', 1, 0x1B), @('ja-half', '00000411', 1, 0x13), @('ja-wide', '00000411', 1, 0x18)) {
     [Input]::Switch($pad.H, $c[1]); Start-Sleep -Milliseconds 1500
     $m = if ($c[0] -eq 'en') { '' } else { [Input]::Mode($pad.H, $c[2], $c[3]) }; Start-Sleep -Milliseconds 1500
     "input $($c[0]): layout $([Input]::Now($pad.H)) $m; in front: $([Input]::GetForegroundWindow() -eq $pad.H)"; Save-Picture "i-$($c[0])"
   }
+  # right to left: quick settings, the method, its mode, the microphone, the network, the volume
+  $mode = { [Input]::Mode($pad.H, -1, 0) }
+  [void][Input]::Mode($pad.H, 0, 0); "mode before a click: $(& $mode)"; [Desk]::Click(1729, 1060, $false); Start-Sleep -Milliseconds 1500; "after it: $(& $mode)"; Save-Picture 'i-click'
+  [Desk]::Click(1729, 1060, $false); Start-Sleep -Milliseconds 1500; "after another: $(& $mode)"
+  foreach ($k in @('mode', 1729), @('method', 1761)) { [void][Desk]::SetCursorPos($k[1], 1060); Start-Sleep -Milliseconds 60; [void][Desk]::SetCursorPos($k[1] + 1, 1060); Start-Sleep -Milliseconds 1200; Save-Picture "i-tip-$($k[0])" }
+  $exe = (Get-Process -Id $pad.Pid).Path; Set-Recording $exe $true; Start-Sleep -Milliseconds 1500; Save-Picture 'i-mic'
+  [void][Desk]::SetCursorPos(1697, 1060); Start-Sleep -Milliseconds 60; [void][Desk]::SetCursorPos(1698, 1060); Start-Sleep -Milliseconds 1200; Save-Picture 'i-tip-mic'
+  [void][Desk]::SetCursorPos(900, 500); Set-Recording $exe $false; Start-Sleep -Milliseconds 1500; Save-Picture 'i-mic-off'
 }

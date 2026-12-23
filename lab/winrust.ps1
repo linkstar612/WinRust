@@ -1,11 +1,12 @@
 # WinRust as the shell on a throwaway machine: Explorer goes, rs-shell.exe takes over. Pictures and weights go to LAB_OUT.
 # -Exes: the folder with topbar, reshell, rust-explorer, rs-shell, rs and rs-launcher. -Style: a name out of style.rs.
-# -Use: only whether every kind of entry does what it shows (use.ps1).
+# -Use: only whether every kind of entry does what it shows (use.ps1). -Tray: only the tray with two input languages (input.ps1).
 # -Weigh: only the weight, idle and after use, and once more with Windows' own Start and search hosts ended.
-param([Parameter(Mandatory)][string]$Exes, [string]$Style = 'startallback', [string]$Label = "winrust-$Style", [switch]$Search, [switch]$Weigh, [switch]$Use)
+param([Parameter(Mandatory)][string]$Exes, [string]$Style = 'startallback', [string]$Label = "winrust-$Style", [switch]$Search, [switch]$Weigh, [switch]$Use, [switch]$Tray)
 . "$PSScriptRoot\desk.ps1"
 [Desk]::Resize(1920, 1080); Start-Sleep -Seconds 2
 . "$PSScriptRoot\look.ps1"
+if ($Tray) { . "$PSScriptRoot\input.ps1"; Add-Languages }
 $home2 = "$env:ProgramFiles\rust-explorer"; New-Item -ItemType Directory -Force $home2 | Out-Null; Copy-Item "$Exes\*.exe" $home2 -Force
 New-Item -ItemType Directory -Force "$env:ProgramData\WinRust" | Out-Null
 Set-Content "$env:ProgramData\WinRust\style.txt" $Style -NoNewline
@@ -25,6 +26,7 @@ Start-Process "$home2\rs-shell.exe" -WorkingDirectory $home2
 $startX = @{ startallback = 28; win7 = 24; 'win11-dark' = 884 }[$Style]; if (-not $startX) { $startX = 884 }
 function Close-Fly { foreach ($i in 1..4) { if (-not [Desk]::Up('topbar_fly')) { return }; [Desk]::Key(0x1B); [void](Wait-Until { -not [Desk]::Up('topbar_fly') } 1) } }
 if ($Use) { Start-Sleep -Seconds 12; . "$PSScriptRoot\use.ps1"; Get-Content "$env:LOCALAPPDATA\rs-shell\log.txt" -Tail 20; 'WINRUST-EXIT 0'; exit 0 }
+if ($Tray) { Start-Sleep -Seconds 12; Save-Inputs; Get-Content "$env:LOCALAPPDATA\rs-shell\log.txt" -Tail 20; 'WINRUST-EXIT 0'; exit 0 }
 if ($Weigh) {
   $own = 'rs-shell.exe', 'topbar.exe', 'reshell.exe', 'rust-explorer.exe', 'ShellAppRuntime.exe'
   Weigh-Shell $Label ($own + $script:shellNames) { param($d) Start-Process "$home2\rust-explorer.exe" "`"$d`"" } { param([bool]$see) if ($see) { [Desk]::SeeStart($startX, 1060, 400, 700) } else { [Desk]::TimeStart('topbar_fly', 200, $startX, 1060) }; Start-Sleep -Milliseconds 500; Close-Fly; Start-Sleep -Milliseconds 300 }
@@ -47,7 +49,7 @@ $t = foreach ($i in 1..8) { $ms = [Desk]::TimeStart('topbar_fly', 200, $startX, 
 foreach ($c in 'NOTE'.ToCharArray()) { [Desk]::Key([byte][char]$c); Start-Sleep -Milliseconds 120 }
 Start-Sleep -Seconds 2; Save-Picture "$Label-search"; Close-Fly; Close-Fly
 Measure-Shell "$Label-used" $names # after Start was opened: its icons are loaded now
-if ($Style -eq 'startallback') { . "$PSScriptRoot\details.ps1"; . "$PSScriptRoot\use.ps1" }
+if ($Style -eq 'startallback') { . "$PSScriptRoot\details.ps1" }
 if ($Search) {
   Start-Process "$home2\rs.exe" -ArgumentList '-d', 'C', '--serve' -WindowStyle Hidden
   Start-Process "$home2\rs-launcher.exe" -WorkingDirectory $home2

@@ -1,6 +1,6 @@
 # The bench of the startallback branch: builds the shell parts, then pictures and weighs each shell on a throwaway machine.
 # Independent parts run at the same time. A commit message with [ref] runs the stock and StartAllBack phases too,
-# [details] on the lab-ref branch only StartAllBack's close pictures and its tray with three input languages. [weigh]: only the weights, idle and after
+# [details] on the lab-ref branch only StartAllBack's close pictures and its tray with two input languages. [weigh]: only the weights, idle and after
 # use, of StartAllBack and of the startallback look, on three machines each.
 name: lab
 on:
@@ -105,7 +105,7 @@ jobs:
             clippy) cargo clippy -p winrust-common -p topbar -p rs-shell --all-targets -- -D warnings 2>&1 | tail -120 ;;
             test) cargo test -p winrust-common -p topbar -p rs-shell 2>&1 | grep -vE "^test .* ok$|^ *(Compiling|Downloaded|Downloading)" | tail -120 ;;
           esac
-  winrust:
+  winrust: # the pictures and weights, the use test, and the tray with two input languages, a machine each
     needs: build
     if: ${{ !cancelled() && github.ref == 'refs/heads/startallback' && !contains(github.event.head_commit.message, '[check]') }}
     runs-on: windows-2025
@@ -113,7 +113,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: ${{ fromJSON(contains(github.event.head_commit.message, '[weigh]') && '[1,2,3]' || '[1]') }}
+        part: ${{ fromJSON(contains(github.event.head_commit.message, '[weigh]') && '["weigh-1","weigh-2","weigh-3"]' || '["look","use","tray"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -124,7 +124,8 @@ jobs:
         run: |
           if (-not (Test-Path exes\rs.exe)) { gh run download 51210125917 -R $env:GITHUB_REPOSITORY -n exes -D first; Copy-Item first\rs*.exe exes }
           $env:LAB_OUT = "$env:RUNNER_TEMP\lab"
-          powershell -NoProfile -ExecutionPolicy Bypass -File lab\winrust.ps1 -Exes exes ${{ contains(github.event.head_commit.message, '[weigh]') && '-Weigh' || '' }}
+          $only = @(switch -Wildcard ('${{ matrix.part }}') { 'use' { '-Use' } 'tray' { '-Tray' } 'weigh-*' { '-Weigh' } })
+          powershell -NoProfile -ExecutionPolicy Bypass -File lab\winrust.ps1 -Exes exes @only
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: 'winrust-${{ matrix.machine }}', path: '${{ runner.temp }}/lab', retention-days: 2 }
+        with: { name: 'winrust-${{ matrix.part }}', path: '${{ runner.temp }}/lab', retention-days: 2 }

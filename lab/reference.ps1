@@ -1,5 +1,5 @@
 # One phase: stock Explorer (-Phase stock), Explorer with StartAllBack set up like lab\sab-settings.json (-Phase sab),
-# close pictures of that setup's menus and highlights (-Phase details), its tray with three input languages (-Phase input), or only its
+# close pictures of that setup's menus and highlights (-Phase details), its tray with two input languages (-Phase input), or only its
 # weight, idle and after use (-Phase weigh).
 # Pictures and weights go to LAB_OUT.
 param([ValidateSet('stock', 'sab', 'details', 'input', 'weigh')][string]$Phase = 'sab')
