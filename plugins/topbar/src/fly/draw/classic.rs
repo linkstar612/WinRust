@@ -323,7 +323,9 @@ pub(in crate::fly) unsafe fn right_click(hw: HWND, act: Act, x: i32, y: i32) {
         if group.is_some() {
             add(opens, true, "", Entry::Folder);
         }
-        add(t!("Открыть в Терминале", "Open in Terminal", ja: "ターミナルで開く", pt: "Abrir no Terminal", zh: "在终端中打开", es: "Abrir en Terminal", de: "In Terminal öffnen", fr: "Ouvrir dans le terminal", tr: "Terminal'de aç", tw: "在終端機中開啟", uk: "Відкрити в Терміналі"), false, &crate::terminal().0, Entry::Terminal);
+        let (exe, wt) = crate::terminal();
+        let face = if wt { r"shell:AppsFolder\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App" } else { exe.as_str() }; // the alias itself has no icon
+        add(t!("Открыть в Терминале", "Open in Terminal", ja: "ターミナルで開く", pt: "Abrir no Terminal", zh: "在终端中打开", es: "Abrir en Terminal", de: "In Terminal öffnen", fr: "Ouvrir dans le terminal", tr: "Terminal'de aç", tw: "在終端機中開啟", uk: "Відкрити в Терміналі"), false, face, Entry::Terminal);
     }
     let sheet = dir.clone().or_else(|| Some(path.clone()).filter(|p| std::path::Path::new(p).is_file()));
     if sheet.is_some() {
