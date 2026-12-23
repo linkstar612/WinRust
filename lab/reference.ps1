@@ -48,9 +48,10 @@ if ($Phase -eq 'details') {
   Shot 'd-folder-open' 100 572 -click
   Close-Start; Open-Start; [Desk]::Wheel(100, 572, 40); Shot 'd-list-end' 100 572
   # a folder in a folder: the outer one is the row below 7-Zip
-  Close-Start; Open-Start; Shot 'd-nest' 100 594 -click; Shot 'd-nest-first' 100 616 -click
+  Close-Start; Open-Start; [Desk]::Wheel(100, 572, -60); Start-Sleep -Milliseconds 400; Shot 'd-nest' 100 594 -click; Shot 'd-nest-first' 100 616 -click
   Close-Start; Open-Start; Shot 'd-nest-again' 100 594 -click; Shot 'd-nest-second' 100 638 -click
   Close-Start; Open-Start; Shot 'd-two' 100 572 -click; Shot 'd-two-open' 100 638 -click; Shot 'd-two-closed' 100 572 -click
+  Close-Start; Open-Start; Shot 'd-top' 100 572
   "-- Windows' own Start menu folders: name on disk, attributes, what is in them"
   foreach ($r in "$env:ProgramData\Microsoft\Windows\Start Menu\Programs", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs") {
     Get-ChildItem $r -Force | Where-Object { $_.Name -match '^(Acc|Adm|Sys|Win|Star|Main)' } | ForEach-Object { "$($_.FullName.Substring($r.Length - 20)) [$($_.Attributes)] $(if ($_.PSIsContainer) { (Get-ChildItem $_.FullName -Recurse -Force | ForEach-Object { $_.FullName.Substring($_.FullName.IndexOf('Programs') + 9) }) -join ' | ' })" }
@@ -70,6 +71,8 @@ if ($Phase -eq 'details') {
   Shot 'd-start-hover' 28 1060
   $x = 1800; foreach ($k in 1..5) { Shot "d-tray-hover-$k" ($x - 32 * ($k - 1)) 1060 }
   Shot 'd-clock-hover' 1845 1060; Shot 'd-bell-hover' 1897 1060; Shot 'd-desk-hover' 1917 1060
+  # where the list stands when Start is opened again, at once and a minute later
+  Open-Start; [Desk]::Wheel(100, 572, 5); Shot 'd-scroll' 100 572; Close-Start; Open-Start; Shot 'd-scroll-again' 100 572; Close-Start; Start-Sleep -Seconds 60; Open-Start; Shot 'd-scroll-later' 100 572; Close-Start
   'REFERENCE-EXIT 0'; exit 0
 }
 Save-Picture 'b-sab-desktop'
