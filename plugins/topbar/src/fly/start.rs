@@ -669,7 +669,7 @@ fn folder_of(path: &str) -> Option<&str> {
 }
 
 /// Whether the folder `g` is open. `open`: the open folders, a line each (only the classic list has more than one).
-fn is_open(open: &str, g: &str) -> bool {
+pub(super) fn is_open(open: &str, g: &str) -> bool {
     open.lines().any(|o| o == g)
 }
 
@@ -754,6 +754,14 @@ fn folder_target(id: &str, roots: &mut std::collections::HashMap<String, String>
         roots.entry(guid.to_string()).or_insert(s?)
     }};
     Some(format!(r"{base}\{rest}").to_lowercase())
+}
+
+/// Where a folder of the Start menu is on disk: everybody's, or the user's own.
+pub(super) fn group_dir(folder: &str) -> Option<String> {
+    ["ProgramData", "APPDATA"].into_iter()
+        .filter_map(|var| Some(PathBuf::from(std::env::var_os(var)?).join(r"Microsoft\Windows\Start Menu\Programs").join(folder)))
+        .find(|dir| dir.is_dir())
+        .map(|dir| dir.to_string_lossy().into_owned())
 }
 
 /// What the shell calls a folder of the Start menu: "Administrative Tools" is "Windows Tools" on Windows 11. It is in two

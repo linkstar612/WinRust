@@ -1163,7 +1163,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WIN_NUM => win_num(wp),
         WIN_ARROW => win_arrow(wp, lp == 1),
         WIN_MIN => min_windows(wp),
-        WIN_X => start_menu(tip_cx(&bar_layout(hwnd), 0)),
+        WIN_X => {
+            start_menu(tip_cx(&bar_layout(hwnd), 0));
+            fly::menu_by_keys();
+        }
         POP_MENU => fly::pop_menu(hwnd),
         FOCUS_WIN if IsWindow(wp as HWND) != 0 => {
             bring(wp as HWND);

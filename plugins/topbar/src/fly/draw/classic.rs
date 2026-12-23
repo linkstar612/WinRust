@@ -274,6 +274,95 @@ pub(crate) unsafe fn place_click(hw: HWND, j: usize) {
     }
 }
 
+/// What an entry of a right-click menu inside Start does.
+#[derive(Clone, Copy)]
+enum Entry { Click, Place(usize), Admin, Folder, Reveal, Terminal, Bar, Pin, Properties }
+
+/// A right click on a program, a folder or a place. StartAllBack has the shell's own menu there, with all that other programs have added
+/// to it. These are the shell's entries that make sense in Start, so that the bar does not load those programs' parts.
+pub(in crate::fly) unsafe fn right_click(hw: HWND, act: Act, x: i32, y: i32) {
+    let path = match act {
+        Act::App(i) => filtered().get(i).and_then(|&ai| lock_apps().get(ai).map(|a| a.path_str.clone())),
+        Act::PinItem(i) => lock_pins().items.get(i).and_then(|it| if let crate::start_pins::StartItem::App(p) = it { Some(p.clone()) } else { None }),
+        Act::Link(j) => Some(place_path(j as usize).unwrap_or_default()),
+        _ => None,
+    };
+    let Some(path) = path else { return };
+    let group = path.strip_prefix(GROUP);
+    let dir = match group {
+        Some(g) => group_dir(g),
+        None => Some(path.clone()).filter(|p| matches!(act, Act::Link(_)) && std::path::Path::new(p).is_dir()),
+    };
+    let admin = if group.is_none() && !matches!(act, Act::Link(_)) { elevated(&path) } else { None };
+    let opens = t!("Открыть", "Open", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити");
+    let mut rows: Vec<((String, bool, String), Entry)> = vec![];
+    let mut add = |label: &str, line: bool, icon: &str, entry: Entry| rows.push(((label.to_string(), line, icon.to_string()), entry));
+    if let Some(g) = group {
+        let shut = !crate::fly::start::is_open(&lock_open_group(), g);
+        add(if shut { t!("Развернуть", "Expand", ja: "展開", pt: "Expandir", zh: "展开", tw: "展開", uk: "Розгорнути") } else { t!("Свернуть", "Collapse", ja: "折りたたむ", pt: "Recolher", zh: "折叠", tw: "摺疊", uk: "Згорнути") }, false, "", Entry::Click);
+    } else if let Act::Link(j) = act {
+        add(opens, false, "", Entry::Place(j as usize));
+    } else {
+        add(opens, false, "", Entry::Click);
+        if admin.is_some() {
+            add(admin_label(), false, cascade::SHIELD, Entry::Admin);
+        }
+        if !path.starts_with("shell:") {
+            add(crate::pins::pin_label(crate::pins::pin_of(&path).is_some()).0, false, "", Entry::Bar);
+        }
+        add(if start_pinned(&path) {
+            t!("Открепить от меню «Пуск»", "Unpin from Start Menu", ja: "スタート メニューからピン留めを外す", pt: "Desafixar do menu Iniciar", zh: "从“开始”菜单取消固定", tw: "從 [開始] 功能表取消釘選", uk: "Відкріпити від меню «Пуск»")
+        } else {
+            t!("Закрепить в меню «Пуск»", "Pin to Start Menu", ja: "スタート メニューにピン留めする", pt: "Fixar no menu Iniciar", zh: "固定到“开始”菜单", tw: "釘選到 [開始] 功能表", uk: "Закріпити в меню «Пуск»")
+        }, false, "", Entry::Pin);
+        if !path.starts_with("shell:") {
+            add(t!("Расположение файла", "Open file location", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在位置", es: "Abrir ubicación del archivo", de: "Dateipfad öffnen", fr: "Ouvrir l'emplacement du fichier", tr: "Dosya konumunu aç", tw: "開啟檔案位置", uk: "Розташування файлу"), true, "", Entry::Reveal);
+        }
+    }
+    if dir.is_some() {
+        if group.is_some() {
+            add(opens, true, "", Entry::Folder);
+        }
+        add(t!("Открыть в Терминале", "Open in Terminal", ja: "ターミナルで開く", pt: "Abrir no Terminal", zh: "在终端中打开", es: "Abrir en Terminal", de: "In Terminal öffnen", fr: "Ouvrir dans le terminal", tr: "Terminal'de aç", tw: "在終端機中開啟", uk: "Відкрити в Терміналі"), false, &crate::terminal().0, Entry::Terminal);
+    }
+    let sheet = dir.clone().or_else(|| Some(path.clone()).filter(|p| std::path::Path::new(p).is_file()));
+    if sheet.is_some() {
+        add(properties(), true, "", Entry::Properties);
+    }
+    let mut at = POINT { x, y };
+    ClientToScreen(hw, &mut at);
+    let (shown, entries): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
+    let Some(&entry) = cascade::inner(hw, at, &shown).and_then(|k| entries.get(k)) else { return };
+    match entry {
+        Entry::Click => {
+            // by path: the list may have been read anew while the menu was open
+            let list = filtered();
+            let row = { let apps = lock_apps(); list.iter().position(|&ai| apps.get(ai).is_some_and(|a| a.path_str == path)) };
+            match row {
+                Some(i) => return run_act(Act::App(i), zeroed(), 0), // closes Start, or opens the folder in the list
+                None => launch_path(&path),
+            }
+        }
+        Entry::Place(j) => return open_place(j),
+        Entry::Admin => if let Some(admin) = admin { admin.launch(); return },
+        Entry::Folder => if let Some(dir) = &dir { open(&wide(dir)) },
+        Entry::Reveal => {
+            winrust_common::reveal(&path);
+        }
+        Entry::Terminal => if let Some(dir) = &dir { crate::terminal_in(dir) },
+        Entry::Bar => {
+            match crate::pins::pin_of(&path) {
+                Some(p) => crate::unpin(p),
+                None => crate::pin_exe(&path, ""),
+            }
+            return crate::refresh_buttons(); // Start stays open
+        }
+        Entry::Pin => return start_toggle(&path), // here too, its list just changed
+        Entry::Properties => if let Some(sheet) = &sheet { crate::show_properties(sheet) },
+    }
+    close();
+}
+
 /// "See more results": a search for what is typed in a folder window, Windows' own or the file manager's that took its place.
 pub(crate) unsafe fn more() {
     let q = QUERY.with_borrow(|q| q.trim().to_string());

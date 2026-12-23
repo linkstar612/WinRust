@@ -51,16 +51,44 @@ pub(crate) unsafe fn open_terminal() {
     open_terminal_as("open");
 }
 
-unsafe fn open_terminal_as(verb: &str) {
+/// Windows Terminal (true), or without it PowerShell.
+pub(crate) fn terminal() -> (String, bool) {
     let wt = std::env::var_os("LOCALAPPDATA")
         .map(|b| PathBuf::from(b).join(r"Microsoft\WindowsApps\wt.exe"))
         .filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| !m.is_dir())); // an app alias: is_file() cannot follow it
-    let target = match wt {
-        Some(p) => p.to_string_lossy().into_owned(),
-        None => std::env::var_os("SystemRoot")
+    match wt {
+        Some(p) => (p.to_string_lossy().into_owned(), true),
+        None => (std::env::var_os("SystemRoot")
             .map(|r| PathBuf::from(r).join(r"System32\WindowsPowerShell\v1.0\powershell.exe").to_string_lossy().into_owned())
-            .unwrap_or_else(|| "powershell.exe".into()),
-    };
+            .unwrap_or_else(|| "powershell.exe".into()), false),
+    }
+}
+
+/// The terminal in a folder.
+pub(crate) fn terminal_in(dir: &str) {
+    let (target, wt) = terminal();
+    let mut c = Command::new(target);
+    if wt {
+        c.args(["-d", dir]);
+    }
+    let _ = c.current_dir(dir).spawn();
+}
+
+/// The shell's sheet of a file or folder. The file manager shows it in a program of its own: what other programs add to the sheet
+/// is loaded with it, and would stay in the bar.
+pub(crate) unsafe fn show_properties(path: &str) {
+    let beside = || std::env::current_exe().ok().map(|p| p.with_file_name("rust-explorer.exe")).filter(|p| p.is_file());
+    if i18n::file_manager().or_else(beside).is_some_and(|exe| Command::new(exe).args(["--properties", path]).spawn().is_ok()) {
+        return;
+    }
+    use windows_sys::Win32::UI::Shell::{SEE_MASK_INVOKEIDLIST, SHELLEXECUTEINFOW, ShellExecuteExW};
+    let (verb, file) = (wide("properties"), wide(path));
+    let mut info = SHELLEXECUTEINFOW { cbSize: size_of::<SHELLEXECUTEINFOW>() as u32, fMask: SEE_MASK_INVOKEIDLIST, lpVerb: verb.as_ptr(), lpFile: file.as_ptr(), nShow: SW_SHOWNORMAL, ..zeroed() };
+    ShellExecuteExW(&mut info);
+}
+
+unsafe fn open_terminal_as(verb: &str) {
+    let (target, _) = terminal();
     if verb == "open" {
         return open(&wide(&target));
     }
@@ -151,7 +179,7 @@ fn look_tools(hibernate: bool) -> Vec<(fly::MItem, &'static str, &'static str)> 
             v.push((fly::MItem::new(label).nest(2), to, key));
         }
     }
-    v.extend([named("!desktop"), new(fly::properties(), "!props", "p")]);
+    v.extend([named("!desktop"), new(fly::properties(), "!props", "r")]);
     v
 }
 

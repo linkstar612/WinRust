@@ -201,8 +201,10 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
         for (it, a) in &mut items {
             match a {
                 A::Open => (it.label, it.icon, it.sep) = (if name.is_empty() { stem.clone() } else { name.clone() }, icon, offers),
-                A::Pin if pin.is_some() => (it.label, it.glyph) = (t!("Открепить от панели задач", "Unpin from taskbar", ja: "タスク バーからピン留めを外す", pt: "Desafixar da barra de tarefas", zh: "从任务栏取消固定", tw: "從工作列取消釘選").into(), "\u{E77A}"),
-                A::Pin => (it.label, it.glyph) = (t!("Закрепить на панели задач", "Pin to taskbar", ja: "タスク バーにピン留めする", pt: "Fixar na barra de tarefas", zh: "固定到任务栏", tw: "釘選到工作列").into(), "\u{E718}"),
+                A::Pin => {
+                    let (label, glyph) = pins::pin_label(pin.is_some());
+                    (it.label, it.glyph) = (label.into(), glyph);
+                }
                 A::Close => (it.sep, it.glyph) = (false, "\u{E8BB}"),
                 _ => {}
             }

@@ -78,6 +78,7 @@ pub fn menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items:
             let mut at: POINT = zeroed();
             GetCursorPos(&mut at);
             MENU_AT.set((at.x, at.y));
+            MENU_BY_KEYS.set(false);
             PostMessageW(crate::BAR.load(Relaxed) as HWND, crate::POP_MENU, 0, 0); // once the caller has given its letters
         }
         return;
@@ -85,11 +86,16 @@ pub fn menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items:
     toggle(Kind::Menu);
 }
 
+/// The menu just asked for was asked for with the keyboard.
+pub(crate) fn menu_by_keys() {
+    MENU_BY_KEYS.set(true);
+}
+
 /// The menu just asked for in the StartAllBack look, as a popup: a button's list over its button, any other at the pointer, or
 /// where the keyboard asked for it.
 pub(crate) unsafe fn pop_menu(bar: HWND) {
     let (items, head, pick) = (MITEMS.take(), MHEAD.take(), MPICK.take());
-    let (keys, (x, y)) = (MKEYS.take().1, MENU_AT.get());
+    let (keys, (x, y), by_keys) = (MKEYS.take().1, MENU_AT.get(), MENU_BY_KEYS.take());
     MCLOSE.take();
     MHEAD_ACT.take();
     let (mut whole, mut pid): (RECT, u32) = (zeroed(), 0);
@@ -104,12 +110,12 @@ pub(crate) unsafe fn pop_menu(bar: HWND) {
     let list = head.is_some_and(|h| h.1.is_empty()); // an app's own icon at its head: the menu of its button
     let at = if list {
         POINT { x: MENU_X.get() - sc(cascade::LIST_W) / 2, y: whole.top - sc(8) }
-    } else if ours {
+    } else if ours && !by_keys {
         POINT { x, y }
     } else {
         POINT { x: MENU_X.get(), y: (whole.top + whole.bottom) / 2 }
     };
-    if let (Some(i), Some(pick)) = (cascade::pop(bar, at, &items, &keys, list), pick) {
+    if let (Some(i), Some(pick)) = (cascade::pop(bar, at, &items, &keys, list, by_keys), pick) {
         pick(i);
     }
 }
@@ -388,6 +394,11 @@ fn safe_admin_target(path: &str) -> Option<(Vec<u16>, String)> {
     Some((wide(clean), clean.to_string()))
 }
 
+/// How to start a program of Start as administrator, when that can be done.
+pub(super) fn elevated(path: &str) -> Option<admin::Launcher> {
+    safe_admin_target(path).and_then(|(w, s)| admin::Launcher::for_app(w, &s))
+}
+
 /// The same menu for the app `ai` of APPS: a row of the list, or a tile of the favourites over it (macOS style).
 pub(super) unsafe fn app_menu_of(hw: HWND, ai: usize, x: i32, y: i32) {
     let Some(lnk) = lock_apps().get(ai).map(|a| a.path.clone()) else { return };
@@ -412,7 +423,7 @@ unsafe fn app_menu_path_inner(hw: HWND, path: &str, app_idx: Option<usize>, x: i
         return;
     }
     let file = !path.starts_with("shell:");
-    let admin = safe_admin_target(path).and_then(|(w, s)| admin::Launcher::for_app(w, &s));
+    let admin = elevated(path);
     let pin_label = if start_pinned(path) { t!("Убрать из Пуска", "Remove from Start", ja: "スタートから削除", pt: "Remover do Iniciar", zh: "从开始菜单移除", es: "Quitar de Inicio", de: "Aus Start entfernen", fr: "Retirer de Démarrer", tr: "Başlat'tan kaldır", tw: "從開始功能表移除", uk: "Прибрати з «Пуску»") } else { t!("Добавить в Пуск", "Add to Start", ja: "スタートに追加", pt: "Adicionar ao Iniciar", zh: "添加到开始菜单", es: "Agregar a Inicio", de: "Zu Start hinzufügen", fr: "Ajouter à Démarrer", tr: "Başlat'a ekle", tw: "新增至開始功能表", ko: "시작 메뉴에 추가", uk: "Додати до Пуску") };
     let menu = [
         (1, t!("Открыть", "Open", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити")),

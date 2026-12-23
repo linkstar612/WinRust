@@ -10,7 +10,7 @@ use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT, ODS_SE
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, DestroyMenu, EndMenu, EnumThreadWindows, GetMenuItemCount, GetMenuItemInfoW, HMENU, MENUINFO, MENUITEMINFOW, MF_GRAYED, MF_OWNERDRAW, MF_POPUP, MF_SEPARATOR, MIIM_DATA, MIM_BACKGROUND,
     MIM_STYLE, MN_GETHMENU, MNS_NOCHECK, SM_CXMENUCHECK,
-    MNC_EXECUTE, MSGF_MENU, SetMenuInfo, SetWindowsHookExW, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_NOANIMATION, TPM_RETURNCMD, TPM_TOPALIGN, TrackPopupMenuEx, UnhookWindowsHookEx, WH_MSGFILTER, WM_INITMENUPOPUP,
+    MNC_EXECUTE, MNC_SELECT, MSGF_MENU, SetMenuInfo, SetWindowsHookExW, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_NOANIMATION, TPM_RETURNCMD, TPM_TOPALIGN, TrackPopupMenuEx, UnhookWindowsHookEx, WH_MSGFILTER, WM_INITMENUPOPUP,
     WM_LBUTTONDBLCLK, WM_MEASUREITEM, WM_MENUCHAR, WM_MENUSELECT,
 };
 
@@ -43,6 +43,8 @@ const fn gray(v: u8) -> u32 {
 const START: Look = Look { row: 22, sep: 8, pad: 1, text: 25, more: 51, wide: 0, ground: gray(0), lit: (gray(36), 2, 0, 6), line: (gray(20), 1, 3), rim: Some(gray(37)) };
 /// Of a right click.
 const CLICK: Look = Look { row: 28, sep: 7, pad: 1, text: 32, more: 88, wide: 0, ground: gray(44), lit: (gray(65), 1, 1, 4), line: (gray(64), 8, 3), rim: Some(gray(75)) };
+/// Of a right click inside Start: the shell's own rows, less tall.
+const INNER: Look = Look { row: 24, more: 74, ..CLICK };
 /// Of a button on the bar.
 const LIST: Look = Look { row: 28, sep: 10, pad: 2, text: 27, more: 0, wide: LIST_W, ground: gray(0), lit: (gray(31), 3, 1, 3), line: (gray(30), 0, 5), rim: None };
 pub(super) const LIST_W: i32 = 246;
@@ -63,8 +65,16 @@ struct Row {
     lent: isize, // an icon that is not this menu's to destroy
     on: bool, // with a check mark
     caption: bool, // names the rows under it
+    bold: bool, // what a click without the menu does
     key: &'static str, // the letter that picks it
     pick: Option<usize>, // what `pop` gives back for it
+}
+
+impl Row {
+    fn tall(&self) -> i32 {
+        let look = LOOK.get();
+        sc(if self.pad { look.pad } else if self.label.is_empty() { look.sep } else if self.caption { CAPTION } else { look.row })
+    }
 }
 
 thread_local! {
@@ -74,7 +84,8 @@ thread_local! {
     static TWICE: Cell<Option<usize>> = const { Cell::new(None) }; // the folder row that was double-clicked
     static LOOK: Cell<&'static Look> = const { Cell::new(&START) };
     static GROUND: Cell<isize> = const { Cell::new(0) }; // the brush of that look's ground
-    static FONTS: Cell<[HFONT; 3]> = const { Cell::new([null_mut(); 3]) }; // text, glyphs, arrows; null while no menu is open
+    static FONTS: Cell<[HFONT; 4]> = const { Cell::new([null_mut(); 4]) }; // text, glyphs, arrows, bold text; null while no menu is open
+    static UNDER: Cell<bool> = const { Cell::new(false) }; // the keyboard asked for the menu: its letters are underlined
 }
 
 /// Dark frames for this program's menus (uxtheme's unnamed exports 135 and 136, as in rust-explorer).
@@ -327,8 +338,9 @@ pub(super) unsafe fn run(hw: HWND, rc: RECT, of: Of) {
 
 /// The menu of a right click on the bar, or the list of one of its buttons, with its lower left corner at `at`. Returns which of
 /// `items` was picked, once the menu is gone.
-pub(super) unsafe fn pop(bar: HWND, at: POINT, items: &[MItem], keys: &[&'static str], list: bool) -> Option<usize> {
+pub(super) unsafe fn pop(bar: HWND, at: POINT, items: &[MItem], keys: &[&'static str], list: bool, by_keys: bool) -> Option<usize> {
     let before = GetForegroundWindow();
+    UNDER.set(by_keys);
     winrust_common::fg::force(bar); // or a click beside the menu does not close it
     let row = track(bar, at, true, if list { &LIST } else { &CLICK }, |menu| {
         add_line(menu, true);
@@ -357,6 +369,47 @@ pub(super) unsafe fn pop(bar: HWND, at: POINT, items: &[MItem], keys: &[&'static
     row.and_then(|r| r.pick)
 }
 
+/// The picture of a row that asks for an administrator's rights, in place of a program's path.
+pub(super) const SHIELD: &str = "!shield";
+
+unsafe fn shield() -> isize {
+    use windows_sys::Win32::UI::Shell::{SHGSI_ICON, SHGSI_SMALLICON, SHGetStockIconInfo, SHSTOCKICONINFO, SIID_SHIELD};
+    let mut info = SHSTOCKICONINFO { cbSize: size_of::<SHSTOCKICONINFO>() as u32, ..zeroed() };
+    if SHGetStockIconInfo(SIID_SHIELD, SHGSI_ICON | SHGSI_SMALLICON, &mut info) == 0 { info.hIcon as isize } else { 0 }
+}
+
+/// A right-click menu inside Start, its upper left corner at the pointer: names, whether a line is over them, and whose icon they
+/// have. The first row is what a click does; bold, as the shell has it.
+pub(super) unsafe fn inner(hw: HWND, at: POINT, rows: &[(String, bool, String)]) -> Option<usize> {
+    track(hw, at, false, &INNER, |menu| {
+        add_line(menu, true);
+        for (i, (label, line, path)) in rows.iter().enumerate() {
+            if *line {
+                add_line(menu, false);
+            }
+            let icon = Cell::new((path == SHIELD).then(|| shield()));
+            add(menu, Row { label: label.clone(), path: path.clone(), icon, bold: i == 0, pick: Some(i), ..Row::default() });
+        }
+        add_line(menu, true);
+    })?.pick
+}
+
+/// Where a menu with its upper corner at `at` ends when that is below the desktop's free part. StartAllBack's long menus go on over the
+/// bar, down to the last px but one of the screen; Windows lets a menu do so when the point it is given lies there.
+unsafe fn over_the_bar(menu: HMENU, at: POINT) -> Option<i32> {
+    let mut tall = 2 * sc(3); // the menu's own edge
+    for i in 0..GetMenuItemCount(menu).max(0) {
+        let mut mi: MENUITEMINFOW = zeroed();
+        (mi.cbSize, mi.fMask) = (size_of::<MENUITEMINFOW>() as u32, MIIM_DATA);
+        if GetMenuItemInfoW(menu, i as u32, 1, &mut mi) != 0 {
+            tall += ROWS.with_borrow(|v| v.get(mi.dwItemData).map_or(0, |r| r.tall()));
+        }
+    }
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..zeroed() };
+    GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &mut info);
+    (at.y + tall > info.rcWork.bottom && info.rcWork.bottom < info.rcMonitor.bottom).then(|| (at.y + tall).min(info.rcMonitor.bottom - 1))
+}
+
 /// Shows a menu that `fill` puts together, with a corner at `at`: the lower left one (`up`) or the upper left. The picked row.
 unsafe fn track(hw: HWND, at: POINT, up: bool, look: &'static Look, fill: impl FnOnce(HMENU)) -> Option<Row> {
     if !FONTS.get()[0].is_null() {
@@ -366,21 +419,24 @@ unsafe fn track(hw: HWND, at: POINT, up: bool, look: &'static Look, fill: impl F
     LOOK.set(look);
     GROUND.set(CreateSolidBrush(look.ground) as isize);
     let (face, gface) = (wide(ui_face()), wide(winrust_common::style::icon_face()));
-    let font = |f: &[u16], px: i32| CreateFontW(-sc(px), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, f.as_ptr());
-    FONTS.set([font(&face, 12), font(&gface, 16), font(&gface, 13)]);
+    let font = |f: &[u16], px: i32, weight: i32| CreateFontW(-sc(px), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, f.as_ptr());
+    FONTS.set([font(&face, 12, 400), font(&gface, 16, 400), font(&gface, 13, 400), font(&face, 12, 700)]);
     AT.set(usize::MAX);
     TWICE.set(None);
     let menu = CreatePopupMenu();
     set_look(menu);
     fill(menu);
     let hook = SetWindowsHookExW(WH_MSGFILTER, Some(filter), null_mut(), GetCurrentThreadId());
-    let id = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NOANIMATION | TPM_LEFTALIGN | if up { TPM_BOTTOMALIGN } else { TPM_TOPALIGN }, at.x, at.y, hw, null());
+    let low = if !up && std::ptr::eq(look, &START) { over_the_bar(menu, at) } else { None };
+    let (up, y) = low.map_or((up, at.y), |y| (true, y));
+    let id = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NOANIMATION | TPM_LEFTALIGN | if up { TPM_BOTTOMALIGN } else { TPM_TOPALIGN }, at.x, y, hw, null());
     UnhookWindowsHookEx(hook);
     DestroyMenu(menu); // the further ones with it
     DeleteObject(GROUND.replace(0) as _);
-    for f in FONTS.replace([null_mut(); 3]) {
+    for f in FONTS.replace([null_mut(); 4]) {
         DeleteObject(f);
     }
+    UNDER.set(false);
     UNREAD.with_borrow_mut(Vec::clear);
     let mut rows = ROWS.take();
     for row in &rows {
@@ -456,14 +512,18 @@ pub(super) unsafe fn message(msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT
         }
         WM_MENUCHAR if lp != 0 => {
             let (menu, typed) = (lp as HMENU, char::from_u32((wp & 0xffff) as u32)?.to_ascii_lowercase());
+            let mut found = vec![];
             for at in 0..GetMenuItemCount(menu).max(0) {
                 let mut mi: MENUITEMINFOW = zeroed();
                 (mi.cbSize, mi.fMask) = (size_of::<MENUITEMINFOW>() as u32, MIIM_DATA);
                 if GetMenuItemInfoW(menu, at as u32, 1, &mut mi) != 0 && ROWS.with_borrow(|v| v.get(mi.dwItemData).is_some_and(|r| r.key.starts_with(typed))) {
-                    return Some(((MNC_EXECUTE as LRESULT) << 16) | at as LRESULT);
+                    found.push((at, mi.dwItemData));
                 }
             }
-            None
+            // a letter that rows share goes from one to the next, as in Windows' own menus
+            let next = found.iter().position(|f| f.1 == AT.get()).map_or(0, |k| (k + 1) % found.len());
+            let what = if found.len() > 1 { MNC_SELECT } else { MNC_EXECUTE };
+            found.get(next).map(|f| ((what as LRESULT) << 16) | f.0 as LRESULT)
         }
         WM_MENUSELECT => {
             let (item, flags) = ((wp & 0xffff) as u32, (wp >> 16) as u32 & 0xffff);
@@ -478,17 +538,16 @@ pub(super) unsafe fn message(msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT
             if m.CtlType != ODT_MENU {
                 return None;
             }
-            let (label, pad, caption) = ROWS.with_borrow(|v| v.get(m.itemData).map(|r| (r.label.clone(), r.pad, r.caption))).unwrap_or_default();
+            let (label, tall, bold) = ROWS.with_borrow(|v| v.get(m.itemData).map(|r| (r.label.clone(), r.tall(), r.bold))).unwrap_or_default();
             let look = LOOK.get();
             let dc = GetDC(null_mut());
-            let old = SelectObject(dc, FONTS.get()[0]);
+            let old = SelectObject(dc, FONTS.get()[if bold { 3 } else { 0 }]);
             let w = crate::soft::measure(dc, &label, 0, DT_SINGLELINE | DT_NOPREFIX).0;
             SelectObject(dc, old);
             ReleaseDC(null_mut(), dc);
             let extra = GetSystemMetrics(SM_CXMENUCHECK) - 1; // Windows adds this to a row that draws itself
             let w = if look.wide > 0 { sc(look.wide - 6) } else { w.min(sc(320)) + sc(look.more + if look.row == CLICK.row { MENU_ADD.get().1 } else { 0 }) };
-            let h = if pad { look.pad } else if label.is_empty() { look.sep } else if caption { CAPTION } else { look.row };
-            (m.itemWidth, m.itemHeight) = ((w - extra) as u32, sc(h) as u32);
+            (m.itemWidth, m.itemHeight) = ((w - extra) as u32, tall as u32);
             Some(1)
         }
         WM_DRAWITEM if lp != 0 => {
@@ -560,8 +619,37 @@ unsafe fn draw(d: &DRAWITEMSTRUCT) {
     }
 }
 
+/// Where the letter that picks a row is in its name: at the start of a word if there is one, as Windows has it.
+fn letter(label: &str, key: &str) -> Option<usize> {
+    let key = key.chars().next()?;
+    let (mut before, mut found) = (' ', None);
+    for (i, c) in label.char_indices() {
+        if c.to_lowercase().eq(key.to_lowercase()) {
+            if !before.is_alphanumeric() {
+                return Some(i);
+            }
+            found = found.or(Some(i));
+        }
+        before = c;
+    }
+    found
+}
+
+#[test]
+fn letters_are_underlined_where_windows_does() {
+    fn at<'a>(label: &'a str, key: &str) -> Option<&'a str> {
+        letter(label, key).map(|i| &label[i..])
+    }
+    assert_eq!(at("Power Options", "o"), Some("Options"));
+    assert_eq!(at("Windows Terminal (Admin)", "a"), Some("Admin)"));
+    assert_eq!(at("Settings", "n"), Some("ngs"));
+    assert_eq!(at("Properties", "r"), Some("roperties"));
+    assert_eq!(at("Shut down or sign out", "u"), Some("ut down or sign out"));
+    assert_eq!((at("Выполнить", "r"), at("Run", "")), (None, None));
+}
+
 unsafe fn draw_row(dc: HDC, rc: RECT, d: &DRAWITEMSTRUCT) {
-    let (p, [f_txt, f_glyph, f_arrow], look) = (pal(), FONTS.get(), LOOK.get());
+    let (p, [f_txt, f_glyph, f_arrow, f_bold], look) = (pal(), FONTS.get(), LOOK.get());
     fill(dc, rc, look.ground, 0);
     ROWS.with_borrow(|rows| {
         let Some(row) = rows.get(d.itemData) else { return };
@@ -599,14 +687,21 @@ unsafe fn draw_row(dc: HDC, rc: RECT, d: &DRAWITEMSTRUCT) {
             let ic = row.icon.get().unwrap_or_else(|| icon_of(&row.path));
             row.icon.set(Some(ic));
             if ic != 0 {
-                crate::mac::draw_icon(dc, ic as HICON, (rc.left + sc(4)) as f32, ((rc.top + rc.bottom - sc(16)) / 2) as f32, sc(16) as f32, 0.0);
+                crate::mac::draw_icon(dc, ic as HICON, (rc.left + sc(4) + to.min(sc(4))) as f32, ((rc.top + rc.bottom - sc(16)) / 2) as f32, sc(16) as f32, 0.0);
             }
         }
-        SelectObject(dc, f_txt);
-        text(dc, &row.label, RECT { left: rc.left + sc(look.text), right: rc.right - sc(if look.wide > 0 { 8 } else { 20 }), ..rc }, if dead { p.dim } else { p.text }, DT_LEFT);
+        SelectObject(dc, if row.bold { f_bold } else { f_txt });
+        let (left, ink) = (rc.left + sc(look.text), if dead { p.dim } else { p.text });
+        text(dc, &row.label, RECT { left, right: rc.right - sc(if look.wide > 0 { 8 } else { 20 }), ..rc }, ink, DT_LEFT);
+        if UNDER.get() && let Some(at) = letter(&row.label, row.key) {
+            let wide = |s: &str| crate::soft::measure(dc, s, 0, DT_SINGLELINE | DT_NOPREFIX).0;
+            let end = at + row.label[at..].chars().next().map_or(0, char::len_utf8);
+            let (right, top) = (left + wide(&row.label[..end]), (rc.top + rc.bottom) / 2 + sc(5));
+            fill(dc, RECT { left: right - wide(&row.label[at..end]), top, right, bottom: top + sc(1) }, ink, 0);
+        }
         if row.menu {
             SelectObject(dc, f_arrow);
-            let (right, top) = (rc.right - to, rc.top + sc((look.row - START.row) / 2));
+            let (right, top) = (rc.right - (to - sc(5)).max(0), rc.top + sc((look.row - START.row) / 2));
             text(dc, "\u{E76C}", RECT { left: right - sc(16), top: top + sc(4), right: right - sc(1), bottom: top + sc(17) }, p.text, DT_LEFT);
         }
         SelectObject(dc, old);

@@ -256,6 +256,22 @@ pub(super) unsafe fn unpin(i: usize) {
     DestroyIcon(p.icon);
 }
 
+/// The pin of a program on the bar, by its shortcut in Start or by its file.
+pub(super) unsafe fn pin_of(path: &str) -> Option<usize> {
+    let lnk = path.to_lowercase().ends_with(".lnk").then(|| wide(path));
+    let (target, args) = lnk.map_or_else(|| (path.to_lowercase(), String::new()), |lnk| (lnk_target(&lnk), lnk_args(&lnk)));
+    PINS.with_borrow(|v| v.iter().position(|p| !target.is_empty() && p.target == target && p.args == args))
+}
+
+/// The entry that pins a program to the bar or takes its pin away, as Windows words it, and its picture.
+pub(super) fn pin_label(pinned: bool) -> (&'static str, &'static str) {
+    if pinned {
+        (t!("Открепить от панели задач", "Unpin from taskbar", ja: "タスク バーからピン留めを外す", pt: "Desafixar da barra de tarefas", zh: "从任务栏取消固定", tw: "從工作列取消釘選"), "\u{E77A}")
+    } else {
+        (t!("Закрепить на панели задач", "Pin to taskbar", ja: "タスク バーにピン留めする", pt: "Fixar na barra de tarefas", zh: "固定到任务栏", tw: "釘選到工作列"), "\u{E718}")
+    }
+}
+
 /// Arguments of a shortcut ("" if none).
 pub(super) unsafe fn lnk_args(lnk: &[u16]) -> String {
     (|| -> Option<String> {

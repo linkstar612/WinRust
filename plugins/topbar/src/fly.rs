@@ -826,6 +826,7 @@ thread_local! {
     static MCLOSE: RefCell<Option<Pick>> = const { RefCell::new(None) }; // gets the index of a closable row whose × was clicked
     static MKEYS: RefCell<(String, Vec<&'static str>)> = const { RefCell::new((String::new(), Vec::new())) };
     static MENU_AT: Cell<(i32, i32)> = const { Cell::new((0, 0)) }; // the pointer when a menu of the StartAllBack look was asked for
+    static MENU_BY_KEYS: Cell<bool> = const { Cell::new(false) }; // the keyboard asked for it
 }
 const MW: i32 = 272; // menu width
 const MROW: i32 = 38;
@@ -2154,6 +2155,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         }
         WM_RBUTTONUP => {
             match (k, act_at(k, x, y)) {
+                (Kind::Start, Some((_, act))) if classic::on() => classic::right_click(hw, act, x, y),
                 (Kind::Start, Some((_, Act::App(i)))) => app_menu(hw, i, x, y),
                 (Kind::Start, Some((_, Act::Fav(ai)))) => app_menu_of(hw, ai, x, y), // a tile has the menu of its app
                 (Kind::Start, Some((_, Act::PinItem(idx)))) => {
