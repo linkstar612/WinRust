@@ -87,17 +87,30 @@ unsafe fn logo(dc: HDC, r: RECT, plain: Option<u32>) {
     DeleteObject(bmp);
 }
 
-/// The font of the arrow that shows the hidden tray icons: smaller than the other symbols.
-unsafe fn arrow_font() -> HFONT {
-    thread_local! { static FONT: Cell<(i32, HFONT)> = const { Cell::new((0, null_mut())) }; }
-    let (px, was) = (sc(12), FONT.get());
+type FontSlot = std::thread::LocalKey<Cell<(i32, HFONT)>>;
+
+/// The font `slot` keeps: `face` in `px`, made anew when the scale has changed.
+unsafe fn font(slot: &'static FontSlot, px: i32, face: &str) -> HFONT {
+    let was = slot.get();
     if was.0 != px {
         if !was.1.is_null() {
             DeleteObject(was.1);
         }
-        FONT.set((px, CreateFontW(-px, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::icon_face()).as_ptr())));
+        slot.set((px, CreateFontW(-px, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr())));
     }
-    FONT.get().1
+    slot.get().1
+}
+
+/// The arrow that shows the hidden tray icons: smaller than the other symbols.
+unsafe fn arrow_font() -> HFONT {
+    thread_local! { static FONT: Cell<(i32, HFONT)> = const { Cell::new((0, null_mut())) }; }
+    font(&FONT, sc(12), winrust_common::style::icon_face())
+}
+
+/// The letter of an input method's mode: as large as the icons the methods have for it.
+unsafe fn mode_font() -> HFONT {
+    thread_local! { static FONT: Cell<(i32, HFONT)> = const { Cell::new((0, null_mut())) }; }
+    font(&FONT, sc(15), winrust_common::style::ui_face())
 }
 
 pub(super) unsafe fn paint(dc: HDC, cr: RECT, [f_txt, f_small, f_glyph, _]: [HFONT; 4]) {
@@ -205,20 +218,29 @@ pub(super) unsafe fn paint(dc: HDC, cr: RECT, [f_txt, f_small, f_glyph, _]: [HFO
     argus::place_tray(l.sys.0, l.sys.1, 0, h);
     paint_power(dc, &l, hot, f_glyph, cell);
 
-    // the volume, the network, the language and quick settings, a cell each
+    // the volume, the network, a microphone in use, the language and quick settings, a cell each
+    mic::watch();
     for (id, x, w) in cells(&l) {
         let r = cell(x, w);
         lit(id, hot == id || id == BAT_I && fly::is_open(fly::Kind::Quick), r);
         SelectObject(dc, f_glyph);
         match id {
             VOL_I => {
-                let (vol, muted) = VOL.get();
-                text(dc, if muted || vol == 0 { "\u{E74F}" } else if vol < 34 { "\u{E993}" } else if vol < 67 { "\u{E994}" } else { "\u{E995}" }, r, p.text, DT_CENTER);
+                let (vol, muted) = VOL.get(); // below 0: no device to play on
+                text(dc, if vol < 0 { "\u{EA85}" } else if muted || vol == 0 { "\u{E74F}" } else if vol < 34 { "\u{E993}" } else if vol < 67 { "\u{E994}" } else { "\u{E995}" }, r, p.text, DT_CENTER);
             }
             WIFI_I => net_icon(dc, (r.left + r.right) / 2, mid, sc(16), f_glyph),
+            MIC => text(dc, "\u{EC71}", r, p.text, DT_CENTER),
+            MODE => {
+                let mode = mode().unwrap_or_default();
+                if !paint_mode(dc, r, &mode) {
+                    SelectObject(dc, mode_font());
+                    text(dc, &mode, r, p.text, DT_CENTER);
+                }
+            }
             LANG => {
                 SelectObject(dc, f_small);
-                paint_language(dc, r, p.text);
+                paint_method(dc, r, p.text);
             }
             _ => text(dc, "\u{F4C3}", r, p.text, DT_CENTER),
         }
@@ -243,17 +265,20 @@ pub(super) unsafe fn paint(dc: HDC, cr: RECT, [f_txt, f_small, f_glyph, _]: [HFO
     }
 }
 
-/// The cells between the tray and the clock: the volume, the network, the language, quick settings.
+/// The cells between the tray and the clock that have something to show now, left to right.
+fn shown() -> impl Iterator<Item = i32> {
+    let language = lang_slot() > 0;
+    [(VOL_I, true), (WIFI_I, true), (MIC, mic::in_use()), (MODE, language && mode().is_some()), (LANG, language), (BAT_I, true)].into_iter().filter(|c| c.1).map(|c| c.0)
+}
+
+/// How wide they are together.
+pub(super) fn status_w() -> i32 {
+    shown().count() as i32 * sc(CELL)
+}
+
+/// Each with its place and width.
 fn cells(l: &Layout) -> Vec<(i32, i32, i32)> {
-    let mut x = l.sys.0;
-    let mut v = vec![];
-    for (id, w) in [(VOL_I, CELL), (WIFI_I, CELL), (LANG, lang_slot()), (BAT_I, CELL)] {
-        if w > 0 {
-            v.push((id, x, sc(w)));
-            x += sc(w);
-        }
-    }
-    v
+    shown().enumerate().map(|(k, id)| (id, l.sys.0 + k as i32 * sc(CELL), sc(CELL))).collect()
 }
 
 /// Where the tip of one of those points at.

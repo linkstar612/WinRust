@@ -48,6 +48,7 @@ const TERMINAL: usize = 11;
 
 thread_local! {
     static PROGRAMS: Cell<bool> = const { Cell::new(true) }; // the list shows every program, not the pinned ones
+    static KEPT: Cell<i32> = const { Cell::new(0) }; // how far that list is scrolled
     static OPENED: Cell<Option<usize>> = const { Cell::new(None) }; // the place whose menu is open
     static CLICK: Cell<(usize, u64, u64)> = const { Cell::new((usize::MAX, 0, 0)) }; // that place, when its menu opened and closed
 }
@@ -62,16 +63,26 @@ fn typed() -> bool {
 
 /// Each opening starts on the pinned programs, or on all of them when none is pinned, and with every folder closed.
 pub(crate) fn opened() {
+    if !on() {
+        return;
+    }
     PROGRAMS.set(lock_pins().items.is_empty());
     OPENED.set(None);
     if !std::mem::take(&mut *lock_open_group()).is_empty() {
         OPEN_GROUP_GEN.set(OPEN_GROUP_GEN.get().wrapping_add(1));
     }
+    back_to_list();
+}
+
+/// The list of all programs stands where it was scrolled to, whatever came in between: a search, another page, Start closed.
+pub(crate) fn back_to_list() {
+    SCROLL_Y.set(if PROGRAMS.get() && !typed() { KEPT.get() } else { 0 });
+    clamp_start_scroll(0);
 }
 
 pub(crate) fn turn_page() {
     PROGRAMS.set(!PROGRAMS.get());
-    SCROLL_Y.set(0);
+    back_to_list();
     SEL.set(0);
     CHOSEN.set(false);
 }
@@ -258,9 +269,43 @@ fn encoded(s: &str) -> String {
 pub(crate) unsafe fn more() {
     let q = QUERY.with_borrow(|q| q.trim().to_string());
     close();
-    // Explorer by name: where another file manager is registered for folders, the address alone opens that one, without results
-    let explorer = winrust_common::launch::system_program("explorer.exe");
-    let _ = Command::new(explorer).raw_arg(format!("\"search-ms:query={}\"", encoded(&q))).spawn();
+    cascade::open_item(&format!("search-ms:query={}&", encoded(&q)));
+}
+
+pub(crate) const TIP_TIMER: usize = 61;
+
+thread_local! { static TIP_SINCE: Cell<u64> = const { Cell::new(0) }; } // when the tip of Sign out came up, 0: it is not there
+
+/// The pointer has gone to `over`: the tip of Sign out goes, and comes when the pointer rests there.
+pub(in crate::fly) unsafe fn rest_on(hw: HWND, over: Option<Act>) {
+    KillTimer(hw, TIP_TIMER);
+    if TIP_SINCE.replace(0) != 0 {
+        crate::popups::hide_tip(crate::BAR.load(Relaxed) as HWND);
+    }
+    if over == Some(Act::Power(5)) {
+        SetTimer(hw, TIP_TIMER, 450, None);
+    }
+}
+
+/// The timer of that tip: shows it, and takes it away after 5 s or when the pointer has left.
+pub(crate) unsafe fn out_tip(hw: HWND) {
+    let there = pointer_target(hw).1 == Some(Act::Power(5));
+    let since = TIP_SINCE.get();
+    if !there || since != 0 && now_ms() - since > 5000 {
+        return rest_on(hw, None);
+    }
+    if since != 0 {
+        return;
+    }
+    let (_, h) = size(Kind::Start);
+    let out = out_rects(h).0;
+    let mut at = POINT { x: out.left + 1, y: out.bottom + 1 };
+    ClientToScreen(hw, &mut at);
+    let s = t!("Закрывает все приложения и завершает сеанс.", "Closes all apps and signs you out.", ja: "すべてのアプリを閉じて、サインアウトします。", pt: "Fecha todos os aplicativos e encerra a sessão.", zh: "关闭所有应用，然后将你注销。", es: "Cierra todas las aplicaciones y tu sesión.", de: "Schließt alle Apps und meldet Sie ab.", fr: "Ferme toutes les applications et vous déconnecte.", tr: "Tüm uygulamaları kapatır ve oturumunuzu kapatır.", tw: "關閉所有應用程式並將您登出。", ko: "모든 앱을 닫고 로그아웃합니다.", uk: "Закриває всі програми та завершує сеанс.");
+    if crate::popups::show_tip_at(s.into(), at.x, false, Some(at), true) {
+        TIP_SINCE.set(now_ms());
+        SetTimer(hw, TIP_TIMER, 200, None);
+    }
 }
 
 /// The arrow of Sign out: the other ways to leave, as a menu beside it.
@@ -303,12 +348,14 @@ pub(crate) unsafe fn paint(dc: HDC, w: i32, h: i32, [f_txt, f_small, f_glyph, f_
 
     // the list; what filtered() reads is asked for before the app list is locked: it locks that too
     let sy = SCROLL_Y.get();
+    if PROGRAMS.get() && !typed {
+        KEPT.set(sy);
+    }
     let (pins, all) = rows();
     let list = if pins == 0 { filtered() } else { vec![] };
     let folder_icon = wide(&std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())); // a plain folder
     let apps = lock_apps();
     let pinned = lock_pins().items.clone();
-    let open = lock_open_group().clone();
     let saved = SaveDC(dc);
     let clip = r(0, top(), w, rows_bottom(h));
     IntersectClipRect(dc, clip.left, clip.top, clip.right, clip.bottom);
@@ -324,19 +371,19 @@ pub(crate) unsafe fn paint(dc: HDC, w: i32, h: i32, [f_txt, f_small, f_glyph, f_
         if chosen || hot {
             lit(dc, if typed { rc } else { RECT { top: rc.top + sc(1), bottom: rc.bottom - sc(1), ..rc } });
         }
-        let inside = !typed && app.is_some_and(|a| is_open_folder_child(a, &open));
+        let inner = if typed { 0 } else { 16 * app.map_or(0, depth) }; // further in for each folder it is in
         let (name, icon) = match (pinned.get(i).filter(|_| i < pins), app) {
             (Some(crate::start_pins::StartItem::App(path)), _) => (app_name_for_path(&apps, path), wide(path)),
             (Some(crate::start_pins::StartItem::Group { name, .. }), _) => (if name.trim().is_empty() { default_group_name().into() } else { name.clone() }, folder_icon.clone()),
             (None, Some(a)) => (a.name.clone(), if a.is_group { folder_icon.clone() } else { a.path.clone() }),
             _ => continue,
         };
-        let x = rc.left + sc(if typed { 4 } else if inside { 20 } else { 3 });
+        let x = rc.left + sc(if typed { 4 } else { 3 + inner });
         let ic = cached_icon(&icon, list_icon_px());
         if !ic.is_null() {
             crate::mac::draw_icon(dc, ic, x as f32, ((rc.top + rc.bottom - sc(16)) / 2) as f32, sc(16) as f32, 0.0);
         }
-        let at = if typed { (24, 5) } else if inside { (41, 3) } else { (24, 3) };
+        let at = if typed { (24, 5) } else { (24 + inner, 3) };
         text(dc, &name, line(RECT { right: rc.right - sc(4), ..rc }, at, 16), p.text, DT_LEFT);
     }
     RestoreDC(dc, saved);

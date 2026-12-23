@@ -276,16 +276,25 @@ pub(super) unsafe fn run(hw: HWND, rc: RECT, of: Of) {
 }
 
 /// Opens what a row stands for: a file, a folder or a settings page as the bar opens it, an item only the shell knows (a
-/// page of the Control Panel) by its place in the shell.
-unsafe fn open_item(path: &str) {
-    use windows::Win32::UI::Shell::{ILFree, IShellItem, SHCreateItemFromParsingName, SHGetIDListFromObject};
-    if !path.starts_with("::") {
+/// page of the Control Panel) by its place in the shell. Where that is a folder it opens in Explorer's window: another file manager
+/// registered for folders is given a path, and it has none.
+pub(super) unsafe fn open_item(path: &str) {
+    use windows::Win32::{System::SystemServices::SFGAO_FOLDER, UI::Shell::{ILFree, IShellItem, SHCreateItemFromParsingName, SHGetIDListFromObject}};
+    if !path.starts_with("::") && !path.starts_with("search-ms:") {
         return open(&wide(path));
     }
     let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(windows::core::PCWSTR(wide(path).as_ptr()), None) else { return };
     let Ok(id) = SHGetIDListFromObject(&item) else { return };
+    let verb = wide("explore"); // as rust-explorer hands such folders to Explorer
+    let folder = item.GetAttributes(SFGAO_FOLDER).is_ok_and(|a| a.0 & SFGAO_FOLDER.0 != 0);
     let mut info = SHELLEXECUTEINFOW { cbSize: size_of::<SHELLEXECUTEINFOW>() as u32, fMask: SEE_MASK_INVOKEIDLIST, lpIDList: id as *mut _, nShow: SW_SHOWNORMAL, ..zeroed() };
-    ShellExecuteExW(&mut info);
+    if folder {
+        (info.lpVerb, info.fMask) = (verb.as_ptr(), info.fMask | SEE_MASK_FLAG_NO_UI);
+    }
+    if ShellExecuteExW(&mut info) == 0 && folder {
+        (info.lpVerb, info.fMask) = (null(), SEE_MASK_INVOKEIDLIST);
+        ShellExecuteExW(&mut info);
+    }
     ILFree(Some(id as *const _));
 }
 

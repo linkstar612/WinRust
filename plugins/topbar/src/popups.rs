@@ -1046,7 +1046,8 @@ pub(super) unsafe fn tip_text(h: i32) -> String {
             let n = GetDateFormatW(0x0400, 2, &t, null(), b.as_mut_ptr(), 80).max(1) as usize - 1; // DATE_LONGDATE
             String::from_utf16_lossy(&b[..n])
         }
-        LANG => tf!("Язык ввода: {}", "Input language: {}", ja: "入力言語: {}", pt: "Idioma de entrada: {}", zh: "输入语言：{}", es: "Idioma de entrada: {}", de: "Eingabesprache: {}", fr: "Langue de saisie\u{00A0}: {}", tr: "Giriş dili: {}", tw: "輸入語言：{}", uk: "Мова вводу: {}", current_name()),
+        MIC => tf!("Микрофон используют: {}", "Using the microphone: {}", ja: "マイクを使用中: {}", pt: "Usando o microfone: {}", zh: "正在使用麦克风：{}", es: "Usan el micrófono: {}", de: "Mikrofon in Gebrauch: {}", fr: "Utilisent le microphone\u{00A0}: {}", tr: "Mikrofonu kullanan: {}", tw: "正在使用麥克風：{}", ko: "마이크 사용 중: {}", uk: "Мікрофон використовують: {}", mic::names()),
+        LANG | MODE => tf!("Язык ввода: {}", "Input language: {}", ja: "入力言語: {}", pt: "Idioma de entrada: {}", zh: "输入语言：{}", es: "Idioma de entrada: {}", de: "Eingabesprache: {}", fr: "Langue de saisie\u{00A0}: {}", tr: "Giriş dili: {}", tw: "輸入語言：{}", uk: "Мова вводу: {}", current_name()),
         WIFI_I => match net() {
             Link::Wifi(q) => tf!("Wi‑Fi · сигнал {q}%", "Wi‑Fi · signal {q}%", ja: "Wi‑Fi · 信号 {q}%", pt: "Wi‑Fi · sinal {q}%", zh: "Wi‑Fi · 信号 {q}%", es: "Wi‑Fi · señal {q}%", de: "Wi‑Fi · Signal {q} %", fr: "Wi‑Fi · signal {q}\u{00A0}%", tr: "Wi-Fi · sinyal %{q}", tw: "Wi‑Fi · 訊號 {q}%", uk: "Wi‑Fi · сигнал {q}%"),
             Link::NoInternet(_) => t!("Wi‑Fi подключён, но интернета нет", "Wi‑Fi connected, no internet", ja: "Wi‑Fi 接続済み、インターネットなし", pt: "Wi‑Fi conectado, sem internet", zh: "Wi‑Fi 已连接，无 Internet", es: "Wi‑Fi conectado, sin internet", de: "Wi‑Fi verbunden, kein Internet", fr: "Wi‑Fi connecté, sans accès à Internet", tr: "Wi-Fi bağlı, internet yok", tw: "Wi‑Fi 已連線，沒有網際網路", uk: "Wi‑Fi підключено, але інтернету немає").into(),
@@ -1104,10 +1105,11 @@ unsafe fn tip_suppressed() -> bool {
 /// notice's bar instead — the picture, its time and size, and Copy / Edit / folder / ×. Returns false when
 /// suppressed or empty.
 pub(super) unsafe fn show_tip(s: String, cx: i32, buttons: bool) -> bool {
-    show_tip_at(s, cx, buttons, None)
+    show_tip_at(s, cx, buttons, None, false)
 }
 
-pub(super) unsafe fn show_tip_at(s: String, cx: i32, buttons: bool, anchor: Option<POINT>) -> bool {
+/// `anchor`: the pointer the tip goes over, or with `corner` where its top left corner goes.
+pub(super) unsafe fn show_tip_at(s: String, cx: i32, buttons: bool, anchor: Option<POINT>, corner: bool) -> bool {
     let osd = anchor.is_none() && VOL_OSD_PENDING.load(Relaxed) && s == vol_tip() && !buttons;
     if osd {
         VOL_OSD_PENDING.store(false, Relaxed);
@@ -1176,7 +1178,7 @@ pub(super) unsafe fn show_tip_at(s: String, cx: i32, buttons: bool, anchor: Opti
         let mut mi: MONITORINFO = zeroed();
         mi.cbSize = size_of::<MONITORINFO>() as _;
         GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut mi);
-        let (x, y) = tray::hover::position(mi.rcMonitor, pt, w, h, sc(22));
+        let (x, y) = if corner { (pt.x, pt.y) } else { tray::hover::position(mi.rcMonitor, pt, w, h, sc(22)) };
         SetWindowRgn(tw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(rad), rr(rad)), 1);
         SetWindowPos(tw, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     } else { place_tip(tw, w, h, cx, rad); }

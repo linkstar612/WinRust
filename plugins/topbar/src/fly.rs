@@ -846,6 +846,7 @@ pub fn close() {
     unsafe {
         close_pin_group(h, true);
         cancel_pin_drag(true);
+        classic::rest_on(h, None);
     }
     match FLY.replace(None) {
         Some(Kind::Start) => start_changed(),
@@ -1473,7 +1474,7 @@ unsafe fn launch(i: usize) -> bool {
     let Some(app) = filtered().get(i).and_then(|&ai| lock_apps().get(ai).cloned()) else { return false };
     if let Some(g) = app.path_str.strip_prefix(GROUP) {
         let mut open = lock_open_group();
-        *open = if *open == g { String::new() } else { g.to_string() };
+        *open = if classic::on() { toggled(&open, g) } else if *open == g { String::new() } else { g.to_string() };
         drop(open);
         OPEN_GROUP_GEN.set(OPEN_GROUP_GEN.get().wrapping_add(1));
         if !crate::mac() {
@@ -1918,6 +1919,9 @@ unsafe fn query_changed(hw: HWND) {
     SCROLL.set(0);
     SCROLL_Y.set(0);
     SEL.set(0);
+    if classic::on() {
+        classic::back_to_list();
+    }
     find_loose_exes(hw);
 }
 
@@ -2038,6 +2042,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         WM_TIMER if wp == 2 => {
             InvalidateRect(hw, null(), 0);
         }
+        WM_TIMER if wp == classic::TIP_TIMER => classic::out_tip(hw),
         WM_TIMER if wp == CARET_TIMER_ID => {
             CARET_ON.set(!CARET_ON.get());
             InvalidateRect(hw, null(), 0);
@@ -2106,6 +2111,9 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 let o = act_at(k, x, y).map(|a| a.1);
                 if OVER.replace(o) != o {
                     InvalidateRect(hw, null(), 0);
+                    if k == Kind::Start && classic::on() {
+                        classic::rest_on(hw, o);
+                    }
                 }
             }
         }

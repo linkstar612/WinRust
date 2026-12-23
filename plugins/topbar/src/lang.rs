@@ -1,7 +1,7 @@
 //! topbar: lang (split out of main.rs; shares its items through `super::*`).
 use super::*;
 mod profile;
-pub(crate) use profile::{current_name, has_icon, paint_language};
+pub(crate) use profile::{current_name, has_icon, paint_language, paint_method, paint_mode};
 
 type Choice = (HKL, Option<profile::Profile>);
 
@@ -31,7 +31,7 @@ thread_local! {
     pub(super) static LANG_TRY: Cell<(u32, usize, usize, isize)> = const { Cell::new((0, 0, 0, 0)) }; // (thread, layout before, layout asked for, window asked) of the last switch, checked by timer 7
 }
 use std::sync::mpsc;
-use windows_sys::Win32::{System::{SystemServices::LANG_CHINESE, Threading::GetCurrentThreadId}, UI::Input::Ime::{IME_CMODE_NATIVE, ImmGetDefaultIMEWnd}};
+use windows_sys::Win32::{System::{SystemServices::{LANG_CHINESE, LANG_JAPANESE, LANG_KOREAN}, Threading::GetCurrentThreadId}, UI::Input::Ime::{IME_CMODE_FULLSHAPE, IME_CMODE_KATAKANA, IME_CMODE_NATIVE, ImmGetDefaultIMEWnd}};
 
 /// The installed keyboard layouts and the one the app in front uses.
 pub(crate) unsafe fn layouts() -> (Vec<HKL>, HKL) {
@@ -370,7 +370,9 @@ pub(crate) unsafe fn set_lang(bar: HWND, next: HKL) {
 }
 
 const IMC_GETCONVERSIONMODE: WPARAM = 1;
+const IMC_SETCONVERSIONMODE: WPARAM = 2;
 const IMC_GETOPENSTATUS: WPARAM = 5;
+const IMC_SETOPENSTATUS: WPARAM = 6;
 
 fn chinese_mode(query: impl Fn(WPARAM) -> Option<usize>) -> Option<&'static str> {
     if query(IMC_GETOPENSTATUS)? == 0 {
@@ -380,18 +382,67 @@ fn chinese_mode(query: impl Fn(WPARAM) -> Option<usize>) -> Option<&'static str>
     Some(if conversion & IME_CMODE_NATIVE as usize != 0 { "中" } else { "英" })
 }
 
-unsafe fn lang_name(target: HWND, layout: HKL) -> Option<String> {
-    if layout as usize & 0x3ff == LANG_CHINESE as usize { // PRIMARYLANGID
-        let ime = ImmGetDefaultIMEWnd(target);
-        if !ime.is_null() && let Some(label) = chinese_mode(|command| {
-            let mut reply = 0;
-            (SendMessageTimeoutW(ime, WM_IME_CONTROL, command, 0, SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 50, &mut reply) != 0).then_some(reply)
-        }) {
-            return Some(label.into());
-        }
-        return None;
+/// The letters of a Japanese and a Korean input method's modes, as the methods write them.
+fn japanese_mode(query: impl Fn(WPARAM) -> Option<usize>) -> Option<&'static str> {
+    if query(IMC_GETOPENSTATUS)? == 0 {
+        return Some("A");
     }
-    Some(layout_names(layout).1)
+    let conversion = query(IMC_GETCONVERSIONMODE)?;
+    let is = |flag: u32| conversion & flag as usize != 0;
+    Some(match (is(IME_CMODE_NATIVE), is(IME_CMODE_KATAKANA), is(IME_CMODE_FULLSHAPE)) {
+        (false, _, false) => "A",
+        (false, _, true) => "Ａ",
+        (true, false, _) => "あ",
+        (true, true, false) => "ｶ",
+        (true, true, true) => "カ",
+    })
+}
+
+fn korean_mode(query: impl Fn(WPARAM) -> Option<usize>) -> Option<&'static str> {
+    Some(if query(IMC_GETCONVERSIONMODE)? & IME_CMODE_NATIVE as usize != 0 { "가" } else { "A" })
+}
+
+/// Whether the bar shows the mode of `layout`'s input method. The StartAllBack look does so for each that has some.
+fn has_modes(layout: HKL) -> bool {
+    let lang = layout as u32 & 0x3ff; // PRIMARYLANGID
+    lang == LANG_CHINESE || soft::on() && matches!(lang, LANG_JAPANESE | LANG_KOREAN)
+}
+
+/// Asks the input method of the window `target`. None: it has none, or does not answer.
+unsafe fn ask_ime(target: HWND, command: WPARAM, value: LPARAM) -> Option<usize> {
+    let ime = ImmGetDefaultIMEWnd(target);
+    let mut reply = 0;
+    (!ime.is_null() && SendMessageTimeoutW(ime, WM_IME_CONTROL, command, value, SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 50, &mut reply) != 0).then_some(reply)
+}
+
+unsafe fn lang_name(target: HWND, layout: HKL) -> Option<String> {
+    if !has_modes(layout) {
+        return Some(layout_names(layout).1);
+    }
+    let query = |command| unsafe { ask_ime(target, command, 0) };
+    match layout as u32 & 0x3ff {
+        LANG_JAPANESE => japanese_mode(query),
+        LANG_KOREAN => korean_mode(query),
+        _ => chinese_mode(query),
+    }.map(str::to_string)
+}
+
+/// The letter of the mode the input method is in now, when the label is one.
+pub(crate) fn mode() -> Option<String> {
+    LANG_LABEL.with_borrow(|l| matches!(l.as_str(), "中" | "英" | "A" | "Ａ" | "あ" | "カ" | "ｶ" | "가").then(|| l.clone()))
+}
+
+/// A click on that letter: a Japanese input method is turned on or off, any other goes between its script and Latin letters.
+pub(crate) unsafe fn next_mode() {
+    let target = lang_target();
+    let japanese = GetKeyboardLayout(GetWindowThreadProcessId(target, null_mut())) as u32 & 0x3ff == LANG_JAPANESE;
+    let open = ask_ime(target, IMC_GETOPENSTATUS, 0) != Some(0);
+    if japanese || !open {
+        ask_ime(target, IMC_SETOPENSTATUS, LPARAM::from(!open));
+    } else if let Some(now) = ask_ime(target, IMC_GETCONVERSIONMODE, 0) {
+        ask_ime(target, IMC_SETCONVERSIONMODE, now as isize ^ IME_CMODE_NATIVE as isize);
+    }
+    refresh_lang();
 }
 
 static LANG_WORK: Mutex<Option<mpsc::Sender<isize>>> = Mutex::new(None);
@@ -424,13 +475,13 @@ pub(crate) fn several() -> bool {
     unsafe { GetKeyboardLayoutList(0, null_mut()) > 1 }
 }
 
-/// Whether this tick of the 80 ms timer looks at the language. Only a Chinese input method changes its mode without a change of layout or
+/// Whether this tick of the 80 ms timer looks at the language. Only an input method with modes changes without a change of layout or
 /// focus: there every tick counts. Elsewhere every fifth does: a look wakes a worker, waits for its reply and asks the text services.
 pub(crate) unsafe fn lang_due() -> bool {
     thread_local! { static TICK: Cell<u8> = const { Cell::new(0) }; }
     let tick = (TICK.get() + 1) % 5;
     TICK.set(tick);
-    tick == 0 || GetKeyboardLayout(GetWindowThreadProcessId(lang_target(), null_mut())) as usize & 0x3ff == LANG_CHINESE as usize
+    tick == 0 || has_modes(GetKeyboardLayout(GetWindowThreadProcessId(lang_target(), null_mut())))
 }
 
 pub(crate) unsafe fn refresh_lang() {
@@ -506,6 +557,15 @@ fn chinese_ime_mode_follows_conversion() {
     assert_eq!(label(1, Some(0)), Some("英"));
     assert_eq!(label(0, None), Some("英"));
     assert_eq!(label(1, None), None);
+}
+
+#[test]
+fn japanese_and_korean_modes_have_the_letters_of_their_input_methods() {
+    let japanese = |open, conversion| japanese_mode(|command| Some(if command == IMC_GETOPENSTATUS { open } else { conversion }));
+    assert_eq!([0x19, 0x1b, 0x13, 0x18, 0x10].map(|mode| japanese(1, mode)), ["あ", "カ", "ｶ", "Ａ", "A"].map(Some));
+    assert_eq!(japanese(0, 0x19), Some("A"));
+    assert_eq!([1, 0].map(|mode| korean_mode(|_| Some(mode))), ["가", "A"].map(Some));
+    assert_eq!((japanese_mode(|_| None), korean_mode(|_| None)), (None, None));
 }
 
 #[test]

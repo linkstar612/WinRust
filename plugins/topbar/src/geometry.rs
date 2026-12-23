@@ -192,7 +192,7 @@ pub(super) fn sys_w() -> i32 {
         return unsafe { mac::status().0.w }; // the Oxid dock lays the group out by its symbols' ink
     }
     if sab::on() {
-        return sc(lang_slot() + 3 * sab::CELL); // the volume, the network, quick settings
+        return sab::status_w();
     }
     let devs = if vert() { 0 } else { SYS_DEV * devbat::list().len() as i32 }; // the side bar is too narrow for them
     sc(lang_slot() + SYS_WIFI + SYS_VOL + SYS_END + devs + if BAT.get().0 >= 0 { SYS_BAT } else { 0 })

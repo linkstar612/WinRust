@@ -41,12 +41,13 @@ impl Profile {
         }).filter(|s| !s.is_empty()).unwrap_or_else(|| lang_short_of(self.lang.into()))
     }
 
-    unsafe fn icon(self) -> HICON {
+    /// Its icon, or another one out of the same file.
+    unsafe fn icon(self, other: Option<i32>) -> HICON {
         use winrust_common::reg::{get_dword, get_text};
         let key = format!(r"HKLM\SOFTWARE\Microsoft\CTF\TIP\{{{:?}}}\LanguageProfile\0x{:08x}\{{{:?}}}", self.class, self.lang, self.id);
         let Some(path) = get_text(&key, "IconFile") else { return null_mut() };
         // Negative indices denote resource IDs.
-        let index = get_dword(&key, "IconIndex").unwrap_or(0) as i32;
+        let index = other.unwrap_or_else(|| get_dword(&key, "IconIndex").unwrap_or(0) as i32);
         let mut icon = null_mut();
         ExtractIconExW(wide(&path).as_ptr(), index, null_mut(), &mut icon, 1);
         icon
@@ -54,7 +55,7 @@ impl Profile {
 }
 
 pub(super) unsafe fn active(layout: HKL) -> Option<Profile> {
-    if layout as usize & 0x3ff != LANG_CHINESE as usize { return None }
+    if !has_modes(layout) { return None }
     MANAGER.with(|mgr| {
         let mut p = TF_INPUTPROCESSORPROFILE::default();
         mgr.as_ref()?.GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut p).ok()?;
@@ -81,18 +82,28 @@ struct Indicator {
     tip: Profile,
     name: String,
     icon: HICON,
+    letter: (i32, HICON), // the picture of the mode shown last, and its place in the file
 }
 
 impl Drop for Indicator {
     fn drop(&mut self) {
-        if !self.icon.is_null() { unsafe { DestroyIcon(self.icon); } }
+        for icon in [self.icon, self.letter.1] {
+            if !icon.is_null() { unsafe { DestroyIcon(icon); } }
+        }
     }
+}
+
+const GOOGLE_JAPANESE: GUID = GUID::from_u128(0xd5a86fd5_5308_47ea_ad16_9c4eb160ec3c);
+
+/// Where the file of Google Japanese Input's icon has the white letter it shows for a mode.
+fn picture(mode: &str) -> Option<i32> {
+    Some(match mode { "あ" => 1, "A" => 8, "カ" => 9, "Ａ" => 11, "ｶ" => 12, _ => return None })
 }
 
 pub(super) unsafe fn update(layout: HKL) -> bool {
     let tip = active(layout);
     if CURRENT.with_borrow(|old| old.as_ref().map(|i| i.tip)) == tip { return false }
-    CURRENT.set(tip.map(|tip| Indicator { tip, name: tip.name(), icon: tip.icon() }));
+    CURRENT.set(tip.map(|tip| Indicator { tip, name: tip.name(), icon: tip.icon(None), letter: (0, null_mut()) }));
     true
 }
 
@@ -118,6 +129,35 @@ pub(crate) unsafe fn paint_language(dc: HDC, mut rc: RECT, color: u32) {
         }
         text(dc, &label, rc, color, DT_CENTER);
     });
+}
+
+/// The input method's icon alone, where its mode has a place of its own; without an icon the language's short name.
+pub(crate) unsafe fn paint_method(dc: HDC, rc: RECT, color: u32) {
+    let icon = CURRENT.with_borrow(|i| i.as_ref().map_or(null_mut(), |i| i.icon));
+    if icon.is_null() {
+        let name = if mode().is_some() { layout_names(layouts().1).1 } else { LANG_LABEL.with_borrow(Clone::clone) };
+        return text(dc, &name, rc, color, DT_CENTER);
+    }
+    draw_icon(dc, rc, icon);
+}
+
+unsafe fn draw_icon(dc: HDC, rc: RECT, icon: HICON) {
+    let size = sc(16);
+    DrawIconEx(dc, (rc.left + rc.right - size) / 2, (rc.top + rc.bottom - size) / 2, icon, size, size, 0, null_mut(), DI_NORMAL);
+}
+
+/// The mode as the input method itself pictures it. False: no picture of it is known.
+pub(crate) unsafe fn paint_mode(dc: HDC, rc: RECT, mode: &str) -> bool {
+    CURRENT.with_borrow_mut(|i| {
+        let Some(i) = i.as_mut().filter(|i| i.tip.class == GOOGLE_JAPANESE) else { return false };
+        let Some(at) = picture(mode) else { return false };
+        if i.letter.0 != at {
+            if !i.letter.1.is_null() { DestroyIcon(i.letter.1); }
+            i.letter = (at, i.tip.icon(Some(at)));
+        }
+        if !i.letter.1.is_null() { draw_icon(dc, rc, i.letter.1); }
+        !i.letter.1.is_null()
+    })
 }
 
 #[test]

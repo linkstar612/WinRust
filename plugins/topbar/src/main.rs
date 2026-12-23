@@ -33,6 +33,7 @@ mod file_manager;
 mod mac; // the macOS style's dock
 mod sab; // the StartAllBack look
 mod soft; // its texts, gray as Explorer's taskbar has them
+mod mic; // which programs use the microphone, for its tray
 mod liquid; // its Liquid Glass, drawn by rust-glass
 mod fade; // the glass going over from one look to the next, pure
 mod quick;
@@ -210,6 +211,8 @@ const POW_H: i32 = -19; // Hibernate button, next to them where the PC can hiber
 const CPU_METER: i32 = -18;
 const KEYB: i32 = -17; // touch keyboard button, in the same pill (#195)
 const DEV_I: i32 = -31; // the connected devices' batteries, at the end of the system pill
+const MIC: i32 = -42; // the StartAllBack look: a microphone is in use
+const MODE: i32 = -43; // and the mode of the input method, left of its icon
 const BELL: i32 = -30; // the macOS style's notification bell, left of the clock (clear of WinRust's own ids, which grow downwards)
 // The right group: the language label, then one pill with the wifi, the volume and (on a laptop) the battery with its
 // percentage. layout() adds these up and paint() draws them at the same offsets, so the group is as wide as it draws.
@@ -658,6 +661,9 @@ unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Option<ToggleP
         // left: the language picker; right: straight to the next one (Win+Space is explorer's, gone under rs-shell)
         LANG if left => lang_menu(BAR.load(Relaxed) as HWND),
         LANG => next_lang(BAR.load(Relaxed) as HWND, false),
+        MIC => open(&wide("ms-settings:privacy-microphone")),
+        MODE if left => next_mode(),
+        MODE => lang_menu(BAR.load(Relaxed) as HWND),
         WIFI_I if left => fly::toggle_click(fly::Kind::Quick),
         WIFI_I => match net_right_click(quick::has_wifi()) {
             NetRightClick::WifiFlyout => fly::toggle_click(fly::Kind::Wifi),
@@ -854,7 +860,7 @@ unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
         TRASH => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         TOOLS => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         SEARCH | TASKVIEW if mac_dock() => mac::lead_cx(h),
-        VOL_I | WIFI_I | LANG | BAT_I | SYS_GRP if sab::on() => sab::tip_x(h, l).unwrap_or((l.sys.0 + l.sys.1) / 2),
+        VOL_I | WIFI_I | MIC | MODE | LANG | BAT_I | SYS_GRP if sab::on() => sab::tip_x(h, l).unwrap_or((l.sys.0 + l.sys.1) / 2),
         BELL if sab::on() => l.clock.1 + sc(sab::CELL) / 2,
         BELL => mac::bell_x(l) + mac::bell_w() / 2,
         SEARCH | TASKVIEW => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
@@ -1122,6 +1128,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             drop_target::poll(); // a drag held over a button of an elevated bar (no drop target there) brings its window forward
         }
         LANG_READY => lang_ready(hwnd),
+        mic::CHANGED => _ = InvalidateRect(hwnd, null(), 0),
         WM_TIMER if wp == 9 => _ = InvalidateRect(hwnd, null(), 0), // the next charging bar
         WM_TIMER if wp == 4 => {
             InvalidateRect(hwnd, null(), 0);
@@ -1266,7 +1273,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 KillTimer(hwnd, 42);
                 if (TAPP + 1..TAPP + 100).contains(&h) {
                     tray::hover::start(hwnd, bar_idx().get((h - TAPP - 1) as usize).copied(), NONE);
-                } else if matches!(h, TAPP | LANG | WIFI_I | VOL_I | BAT_I | DEV_I | CLOCK | BELL) {
+                } else if matches!(h, TAPP | LANG | MIC | MODE | WIFI_I | VOL_I | BAT_I | DEV_I | CLOCK | BELL) {
                     tray::hover::start(hwnd, None, h);
                 } else if h != NONE {
                     // the Mac shows an app's name at once; its windows' previews only when the pointer rests

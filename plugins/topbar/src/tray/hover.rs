@@ -72,7 +72,7 @@ pub(crate) unsafe fn show(bar: HWND) {
         }
         if tip.trim().is_empty() { name } else { tip }
     } else { tip_text(active.system) };
-    active.visible = crate::popups::show_tip_at(text, pt.x, false, Some(pt));
+    active.visible = crate::popups::show_tip_at(text, pt.x, false, Some(pt), false);
     ACTIVE.set(Some(active));
 }
 

@@ -502,6 +502,9 @@ pub fn load_apps() {
             walk(&PathBuf::from(b).join(sub), 0, classic, &mut v, &mut born);
         }
     }
+    if classic {
+        v.iter_mut().for_each(|a| a.group = folder_of(&a.path_str).map(str::to_string));
+    }
     let like = crate::opt(crate::Opt::StartAll) == 0 && !classic;
     // like Windows' Start: a shortcut the Apps folder also lists (by its target) is one entry, under the Apps folder's name
     // ("Magnify.lnk" is "Magnifier"). Only a target that one shortcut alone has: several command prompts all point at cmd.exe
@@ -604,8 +607,15 @@ pub fn load_apps() {
     v.dedup_by(|a, b| a.lower == b.lower && (!classic || a.group == b.group));
     // a row for every Start menu folder with several apps in it (#273): "group:<folder>" opens and closes it
     let mut count = std::collections::BTreeMap::<String, u32>::new();
-    v.iter().filter_map(|a| a.group.clone()).for_each(|g| *count.entry(g).or_default() += 1);
-    v.extend(count.into_iter().filter(|c| c.1 > 1 || classic).map(|(g, _)| { let id = wide(&format!("{GROUP}{g}")); AppEntry::new(if classic { folder_name(&g) } else { g }, id, false) }));
+    for g in v.iter().filter_map(|a| a.group.clone()) {
+        g.match_indices('\\').for_each(|(at, _)| _ = count.entry(g[..at].to_string()).or_default()); // the folders that one is in
+        *count.entry(g).or_default() += 1;
+    }
+    v.extend(count.into_iter().filter(|c| c.1 > 1 || classic).map(|(g, _)| {
+        let id = wide(&format!("{GROUP}{g}"));
+        let outer = g.rsplit_once('\\').map(|p| p.0.to_string());
+        AppEntry { group: outer, ..AppEntry::new(if classic { folder_name(&g) } else { g }, id, false) }
+    }));
     v.sort_unstable_by(|a, b| a.lower.cmp(&b.lower));
     if classic {
         v = by_file_name(v);
@@ -651,6 +661,30 @@ pub(super) fn replaced_by_wintools(path: &str) -> bool {
 /// The Start menu folder a shortcut sits in (the first one below "Programs").
 pub(super) fn group_of(path: &str) -> Option<&str> {
     path.split_once(r"\Start Menu\Programs\")?.1.split_once('\\').map(|p| p.0)
+}
+
+/// That folder and those inside it down to the shortcut ("Python\Python 3.14"): the classic list has a row for each.
+fn folder_of(path: &str) -> Option<&str> {
+    path.split_once(r"\Start Menu\Programs\")?.1.rsplit_once('\\').map(|p| p.0)
+}
+
+/// Whether the folder `g` is open. `open`: the open folders, a line each (only the classic list has more than one).
+fn is_open(open: &str, g: &str) -> bool {
+    open.lines().any(|o| o == g)
+}
+
+/// The open folders of the classic list after a click on `g`.
+pub(super) fn toggled(open: &str, g: &str) -> String {
+    let mut v: Vec<&str> = open.lines().filter(|&o| o != g).collect();
+    if v.len() == open.lines().count() {
+        v.push(g);
+    }
+    v.join("\n")
+}
+
+/// How deep an entry of the classic list lies: 0 at the top, 1 in a folder, 2 in a folder of that one.
+pub(super) fn depth(app: &AppEntry) -> i32 {
+    app.group.as_ref().map_or(0, |g| g.matches('\\').count() as i32 + 1)
 }
 
 /// What Windows' own Start does with an entry of the list.
@@ -725,14 +759,15 @@ fn folder_target(id: &str, roots: &mut std::collections::HashMap<String, String>
 /// What the shell calls a folder of the Start menu: "Administrative Tools" is "Windows Tools" on Windows 11. It is in two
 /// places, everybody's and the user's, and either may be the only one that has such a name.
 fn folder_name(folder: &str) -> String {
+    let last = folder.rsplit('\\').next().unwrap_or(folder);
     use windows_sys::Win32::UI::Shell::{SHFILEINFOW, SHGFI_DISPLAYNAME, SHGetFileInfoW};
     let shown = |var: &str| {
         let dir = PathBuf::from(std::env::var_os(var)?).join(r"Microsoft\Windows\Start Menu\Programs").join(folder);
         let mut info: SHFILEINFOW = unsafe { zeroed() };
         let ok = dir.is_dir() && unsafe { SHGetFileInfoW(wide(&dir.to_string_lossy()).as_ptr(), 0, &mut info, size_of::<SHFILEINFOW>() as u32, SHGFI_DISPLAYNAME) } != 0;
-        Some(wstr(&info.szDisplayName)).filter(|name| ok && !name.is_empty() && !name.eq_ignore_ascii_case(folder))
+        Some(wstr(&info.szDisplayName)).filter(|name| ok && !name.is_empty() && !name.eq_ignore_ascii_case(last))
     };
-    ["ProgramData", "APPDATA"].into_iter().find_map(shown).unwrap_or_else(|| folder.to_string())
+    ["ProgramData", "APPDATA"].into_iter().find_map(shown).unwrap_or_else(|| last.to_string())
 }
 
 /// The classic list goes by file name, as the shell orders files: "Firefox Private Browsing.lnk" comes before "Firefox.lnk".
@@ -769,20 +804,51 @@ fn the_classic_list_has_its_folders_last() {
 /// The list with nothing typed: `first` (the pinned apps), then loose apps and folders A to Z; the open folder's apps under it.
 /// `keys[i]`: (the folder entry i is listed under, the folder whose row entry i is).
 pub(super) fn grouped(keys: &[(Option<&str>, Option<&str>)], first: Vec<usize>, open: &str) -> Vec<usize> {
+    // the entry `i` and, when it is an open folder, what is in it: the programs, then the folders
+    fn add(i: usize, keys: &[(Option<&str>, Option<&str>)], pinned: usize, open: &str, v: &mut Vec<usize>) {
+        v.push(i);
+        if let Some(g) = keys[i].1.filter(|g| is_open(open, g)) {
+            for folders in [false, true] {
+                for k in (0..keys.len()).filter(|&k| keys[k].0 == Some(g) && keys[k].1.is_some() == folders) {
+                    if !v[..pinned].contains(&k) {
+                        add(k, keys, pinned, open, v);
+                    }
+                }
+            }
+        }
+    }
     let has_row = |g: &str| keys.iter().any(|k| k.1 == Some(g));
     let mut v = first;
     let pinned = v.len();
     for i in 0..keys.len() {
-        if v[..pinned].contains(&i) || keys[i].0.is_some_and(has_row) {
-            continue;
-        }
-        v.push(i);
-        if let Some(g) = keys[i].1.filter(|g| *g == open) {
-            let own: Vec<usize> = (0..keys.len()).filter(|&k| keys[k].0 == Some(g) && !v[..pinned].contains(&k)).collect();
-            v.extend(own);
+        if !v[..pinned].contains(&i) && !keys[i].0.is_some_and(has_row) {
+            add(i, keys, pinned, open, &mut v);
         }
     }
     v
+}
+
+#[test]
+fn a_folder_in_a_folder_has_a_row_under_the_outer_one() {
+    let p = |s: &str| format!(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\{s}");
+    assert_eq!(folder_of(&p(r"Python\Python 3.14\IDLE.lnk")), Some(r"Python\Python 3.14"));
+    assert_eq!(folder_of(&p(r"Git\Git Bash.lnk")), Some("Git"));
+    assert_eq!(folder_of(&p("Paint.lnk")), None);
+    // the folder F, the folder I in it with i1, F's own f1, z
+    let keys = [(None, Some("F")), (Some("F"), Some(r"F\I")), (Some(r"F\I"), None), (Some("F"), None), (None, None)];
+    let shown = |open: &str| folders_last(&keys, grouped(&keys, vec![], open));
+    assert_eq!(shown(""), [4, 0]);
+    assert_eq!(shown("F"), [4, 0, 3, 1]);
+    assert_eq!(shown("F\nF\\I"), [4, 0, 3, 1, 2]);
+    assert_eq!(shown(r"F\I"), [4, 0], "the inner one alone shows nothing");
+}
+
+#[test]
+fn a_click_opens_a_folder_and_the_next_closes_it() {
+    let one = toggled("", "Git");
+    let both = toggled(&one, r"Python\Python 3.14");
+    assert!(is_open(&both, "Git") && is_open(&both, r"Python\Python 3.14") && !is_open(&both, "Python"));
+    assert_eq!(toggled(&toggled(&both, "Git"), r"Python\Python 3.14"), "");
 }
 
 // Resolve package dates and shortcut aliases while the Start Menu folders are still being read.
