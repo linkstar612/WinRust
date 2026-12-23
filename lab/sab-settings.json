@@ -13,6 +13,7 @@
     "Start_LargeMFUIcons": 1, "Start_LargeSearchIcons": 0, "FatTaskbar": 0
   },
   "advanced": { "TaskbarAl": 0, "TaskbarSmallIcons": 0, "ShowTaskViewButton": 0, "TaskbarMn": 0, "TaskbarDa": 0, "TaskbarAnimations": 0, "Start_TrackProgs": 0, "Start_TrackDocs": 0, "HideFileExt": 0, "Hidden": 1 },
+  "search": { "SearchboxTaskbarMode": 0 },
   "personalize": { "ColorPrevalence": 0, "EnableTransparency": 0, "AppsUseLightTheme": 0, "SystemUsesLightTheme": 0 },
   "accentPalette": [223,222,220,0,166,165,161,0,104,101,98,0,76,74,72,0,65,63,61,0,39,37,36,0,16,13,13,0,16,124,16,0],
   "accentColorMenu": 4282927692,

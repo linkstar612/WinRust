@@ -35,6 +35,7 @@ public static class Desk {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  public static bool Up(string cls) { foreach (var w in All()) if (w.Class == cls && w.Visible) return true; return false; }
   public static void Aware() { SetThreadDpiAwarenessContext((IntPtr)(-4)); }
   public static string Resize(uint w, uint h) {
     var dm = new DEVMODE(); dm.dmSize = (ushort)Marshal.SizeOf(typeof(DEVMODE));
@@ -91,26 +92,31 @@ function Show-Windows([string]$note, [int[]]$procIds) {
     '   {0,-34} pid {1,-6} {2},{3} {4}x{5}{6} "{7}"' -f $w.Class, $w.Pid, $w.R.L, $w.R.T, ($w.R.R - $w.R.L), ($w.R.B - $w.R.T), $(if ($w.Cloaked) { ' cloaked' } else { '' }), $w.Title
   }
 }
-# Private working set, commit, threads, handles and CPU of the named programs over `seconds` of an idle desktop.
-function Measure-Shell([string]$label, [string[]]$names, [int]$seconds = 45) {
-  $pick = { Get-CimInstance Win32_Process | Where-Object { $names -contains $_.Name } }
-  $before = @{}; foreach ($p in & $pick) { $before[$p.ProcessId] = $p.KernelModeTime + $p.UserModeTime }
-  Start-Sleep -Seconds $seconds
+# Size and CPU time of the named programs over `seconds` of an idle desktop (Win32_PerfFormattedData, Process.TotalProcessorTime).
+function Measure-Shell([string]$label, [string[]]$names, [int]$seconds = 30) {
+  $bare = $names | ForEach-Object { $_ -replace '\.exe$', '' }
+  $cpu = { $t = @{}; Get-Process -Name $bare -ErrorAction SilentlyContinue | ForEach-Object { $t[$_.Id] = $_.TotalProcessorTime.TotalMilliseconds }; $t }
+  $before = & $cpu; $clock = [Diagnostics.Stopwatch]::StartNew(); Start-Sleep -Seconds $seconds; $after = & $cpu; $s = $clock.Elapsed.TotalSeconds
   $perf = @{}; foreach ($p in Get-CimInstance Win32_PerfFormattedData_PerfProc_Process) { $perf[[int]$p.IDProcess] = $p }
-  $rows = foreach ($p in & $pick) {
-    $c = if ($before.ContainsKey($p.ProcessId)) { ($p.KernelModeTime + $p.UserModeTime - $before[$p.ProcessId]) / 10000 } else { 0 }
-    [pscustomobject]@{ shell = $label; name = $p.Name; pid = [int]$p.ProcessId; privateWsMB = [math]::Round($perf[[int]$p.ProcessId].WorkingSetPrivate / 1MB, 1)
-      wsMB = [math]::Round($p.WorkingSetSize / 1MB, 1); commitMB = [math]::Round($p.PrivatePageCount / 1MB, 1); threads = $p.ThreadCount; handles = $p.HandleCount; cpuMsPerS = [math]::Round($c / $seconds, 3) }
+  $rows = foreach ($p in Get-Process -Name $bare -ErrorAction SilentlyContinue) {
+    $c = if ($before.ContainsKey($p.Id) -and $after.ContainsKey($p.Id)) { $after[$p.Id] - $before[$p.Id] } else { 0 }
+    [pscustomobject]@{ shell = $label; name = $p.ProcessName; pid = $p.Id; privateWsMB = [math]::Round($perf[$p.Id].WorkingSetPrivate / 1MB, 1)
+      wsMB = [math]::Round($p.WorkingSet64 / 1MB, 1); commitMB = [math]::Round($p.PrivateMemorySize64 / 1MB, 1); threads = $p.Threads.Count; handles = $p.HandleCount; cpuMsPerS = [math]::Round($c / $s, 2) }
   }
   $rows | Sort-Object commitMB -Descending | Format-Table shell, name, pid, privateWsMB, wsMB, commitMB, threads, handles, cpuMsPerS -AutoSize | Out-String -Width 200 | Write-Host
-  $sum = [pscustomobject]@{ shell = $label; processes = @($rows).Count; privateWsMB = [math]::Round(($rows | Measure-Object privateWsMB -Sum).Sum, 1); commitMB = [math]::Round(($rows | Measure-Object commitMB -Sum).Sum, 1); cpuMsPerS = [math]::Round(($rows | Measure-Object cpuMsPerS -Sum).Sum, 3) }
+  $add = { param($f) [math]::Round(($rows | Measure-Object $f -Sum).Sum, 1) }
+  $sum = [pscustomobject]@{ shell = $label; processes = @($rows).Count; privateWsMB = & $add privateWsMB; commitMB = & $add commitMB; cpuMsPerS = & $add cpuMsPerS }
   Write-Host ("TOTAL {0}: {1} processes, private working set {2} MB, commit {3} MB, CPU {4} ms/s" -f $label, $sum.processes, $sum.privateWsMB, $sum.commitMB, $sum.cpuMsPerS)
   @{ label = $label; rows = $rows; total = $sum } | ConvertTo-Json -Depth 5 | Set-Content "$script:out\weight-$label.json"
 }
+function Wait-Until([scriptblock]$ready, [int]$maxSeconds) {
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  while (-not (& $ready)) { if ($clock.Elapsed.TotalSeconds -gt $maxSeconds) { return $false }; Start-Sleep -Milliseconds 100 }
+  $true
+}
 function Restart-Explorer {
   Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
-  Start-Sleep -Seconds 3
-  if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
-  Start-Sleep -Seconds 12
+  if (-not (Wait-Until { [Desk]::Up('Shell_TrayWnd') } 4)) { Start-Process explorer.exe; [void](Wait-Until { [Desk]::Up('Shell_TrayWnd') } 20) }
+  Start-Sleep -Seconds 4 # icons and the tray settle
 }
 $script:shellNames = 'explorer.exe', 'StartMenuExperienceHost.exe', 'SearchHost.exe', 'SearchApp.exe', 'SearchIndexer.exe', 'SearchProtocolHost.exe', 'SearchFilterHost.exe', 'ShellExperienceHost.exe', 'ShellHost.exe', 'TextInputHost.exe', 'RuntimeBroker.exe'

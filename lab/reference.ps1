@@ -1,9 +1,12 @@
-# Phases A and B: stock Explorer, then Explorer with StartAllBack set up like lab\sab-settings.json. Pictures and weights go to LAB_OUT.
+# One phase: stock Explorer (-Phase stock), Explorer with StartAllBack set up like lab\sab-settings.json (-Phase sab), or
+# close pictures of that setup's menus and highlights (-Phase details).
+# Pictures and weights go to LAB_OUT.
+param([ValidateSet('stock', 'sab', 'details')][string]$Phase = 'sab')
 . "$PSScriptRoot\desk.ps1"
 [Desk]::Resize(1920, 1080); Start-Sleep -Seconds 3
 "session: $((Get-Process -Id $PID).SessionId), user $env:USERNAME, os $([Environment]::OSVersion.Version)"
 Get-Process | Where-Object { $_.ProcessName -match 'explorer|StartMenu|Search|Shell|TextInput|sihost|dwm' } | Format-Table ProcessName, Id, SessionId -AutoSize | Out-String | Write-Host
-if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe; Start-Sleep -Seconds 15 }
+if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe; [void](Wait-Until { [Desk]::Up('Shell_TrayWnd') } 20) }
 $s = Get-Content "$PSScriptRoot\sab-settings.json" -Raw | ConvertFrom-Json
 function Set-Values($key, $values) {
   if (-not (Test-Path $key)) { New-Item $key -Force | Out-Null }
@@ -11,16 +14,20 @@ function Set-Values($key, $values) {
 }
 Set-Values 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' $s.advanced
 Set-Values 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' $s.personalize
+Set-Values 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' $s.search
 $a = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent'
 if (-not (Test-Path $a)) { New-Item $a -Force | Out-Null }
 New-ItemProperty $a -Name AccentPalette -Value ([byte[]]$s.accentPalette) -PropertyType Binary -Force | Out-Null
 foreach ($n in 'accentColorMenu', 'startColorMenu') { New-ItemProperty $a -Name $n -Value ([BitConverter]::ToInt32([BitConverter]::GetBytes([uint32]$s.$n), 0)) -PropertyType DWord -Force | Out-Null }
 # some windows, so the bar has running buttons
 Start-Process notepad.exe; Start-Process mspaint.exe -ErrorAction SilentlyContinue; Start-Sleep -Seconds 3
+if ($Phase -eq 'stock') {
 Restart-Explorer
 Save-Picture 'a-stock'
 Show-Windows 'stock' (Get-Process explorer -ErrorAction SilentlyContinue).Id
 Measure-Shell 'stock' $script:shellNames
+'REFERENCE-EXIT 0'; exit 0
+}
 
 $setup = "$env:RUNNER_TEMP\sab-setup.exe"
 Invoke-WebRequest 'https://startisback.sfo3.cdn.digitaloceanspaces.com/StartAllBack_3.9.30_setup.exe' -OutFile $setup
@@ -31,10 +38,38 @@ $p = Start-Process $setup -ArgumentList '/allusers', '/silent' -PassThru; $p.Wai
 Set-Values 'HKCU:\Software\StartIsBack' $s.dwords
 foreach ($p in $s.strings.PSObject.Properties) { New-ItemProperty 'HKCU:\Software\StartIsBack' -Name $p.Name -Value $p.Value -PropertyType String -Force | Out-Null }
 Restart-Explorer
+$top = 28 # the Start panel's first pixel row on a 1080 px screen; its left edge is at x 8
+function Open-Start { if (-not [Desk]::Up('DV2ControlHost')) { [void][Desk]::TimeStart('DV2ControlHost', 200) }; Start-Sleep -Milliseconds 600 }
+function Close-Start { foreach ($i in 1..4) { if (-not [Desk]::Up('DV2ControlHost')) { return }; [Desk]::Key(0x1B); [void](Wait-Until { -not [Desk]::Up('DV2ControlHost') } 1) } }
+if ($Phase -eq 'details') {
+  $docs = [Environment]::GetFolderPath('MyDocuments')
+  foreach ($n in 'Alpha', 'Beta') { New-Item -ItemType Directory -Force "$docs\$n" | Out-Null; Set-Content "$docs\$n\inside.txt" 'x' }
+  Set-Content "$docs\notes.txt" 'x'; Set-Content "$docs\page.html" 'x'
+  function Shot($name, $x, $y, [switch]$click, [int]$wait = 700) { if ($click) { [Desk]::Click($x, $y, $false) } else { [void][Desk]::SetCursorPos($x, $y) }; Start-Sleep -Milliseconds $wait; Save-Picture $name }
+  Open-Start; Shot 'd-row-hover' 100 ($top + 6 + 22 * 6 + 11)
+  Shot 'd-folder-hover' 100 572
+  Shot 'd-folder-open' 100 572 -click
+  Close-Start; Open-Start; Shot 'd-docs' 360 ($top + 87 + 16) -click -wait 1500
+  Show-Windows 'documents cascade' $null
+  [Desk]::Key(0x1B); Close-Start; Open-Start; Shot 'd-user' 360 ($top + 52 + 16) -click -wait 1500
+  [Desk]::Key(0x1B); Close-Start; Open-Start; Shot 'd-cpl' 360 ($top + 265 + 16) -click -wait 2500
+  [Desk]::Key(0x1B); Close-Start; Open-Start; Shot 'd-settings' 360 ($top + 300 + 16) -click -wait 2500
+  [Desk]::Key(0x1B); Close-Start; Open-Start; Shot 'd-tools' 360 ($top + 370 + 16) -click -wait 2500
+  [Desk]::Key(0x1B); Close-Start; Open-Start; Shot 'd-signout-hover' 320 1008
+  Shot 'd-power-menu' 356 1008 -click -wait 1200
+  [Desk]::Key(0x1B); Close-Start; Open-Start; Shot 'd-back-hover' 70 970; Shot 'd-back' 70 970 -click
+  Close-Start; Start-Process explorer.exe 'C:\Windows'; Start-Process explorer.exe 'C:\Users'; Start-Sleep -Seconds 4
+  Shot 'd-group' 900 500
+  $x = 58 + 29; foreach ($k in 1..5) { Shot "d-button-hover-$k" ($x + 58 * ($k - 1)) 1060 -wait 1200 }
+  Shot 'd-start-hover' 28 1060
+  $x = 1800; foreach ($k in 1..5) { Shot "d-tray-hover-$k" ($x - 32 * ($k - 1)) 1060 }
+  Shot 'd-clock-hover' 1845 1060; Shot 'd-bell-hover' 1897 1060; Shot 'd-desk-hover' 1917 1060
+  'REFERENCE-EXIT 0'; exit 0
+}
 Save-Picture 'b-sab-desktop'
 Show-Windows 'StartAllBack' (Get-Process explorer -ErrorAction SilentlyContinue).Id
 Measure-Shell 'startallback' $script:shellNames
-$t = foreach ($i in 1..8) { $ms = [Desk]::TimeStart('DV2ControlHost', 200); Start-Sleep -Milliseconds 700; if ($i -eq 1) { Save-Picture 'b-sab-start' }; [Desk]::Key(0x1B); Start-Sleep -Milliseconds 700; [math]::Round($ms, 1) }
+$t = foreach ($i in 1..8) { $ms = [Desk]::TimeStart('DV2ControlHost', 200); Start-Sleep -Milliseconds 500; if ($i -eq 1) { Save-Picture 'b-sab-start' }; Close-Start; Start-Sleep -Milliseconds 300; [math]::Round($ms, 1) }
 "Start opens in ms: $($t -join ', ')"
 [void][Desk]::TimeStart('DV2ControlHost', 200); Start-Sleep -Milliseconds 900
 $start = [Desk]::All() | Where-Object { $_.Class -eq 'DV2ControlHost' -and $_.Visible } | Select-Object -First 1

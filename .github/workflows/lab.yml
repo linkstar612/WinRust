@@ -1,8 +1,10 @@
-# The bench of the startallback branch: builds the shell parts, then pictures and weighs both shells on a throwaway machine.
+# The bench of the startallback branch: builds the shell parts, then pictures and weighs each shell on a throwaway machine.
+# Independent parts run at the same time. A commit message with [ref] runs the stock and StartAllBack phases too,
+# [details] on the lab-ref branch only the close pictures of StartAllBack's menus.
 name: lab
 on:
   push:
-    branches: [startallback]
+    branches: [startallback, lab-ref]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,22 +13,31 @@ concurrency:
   cancel-in-progress: true
 jobs:
   reference:
-    if: contains(github.event.head_commit.message, '[ref]') || github.event_name == 'workflow_dispatch'
+    if: contains(github.event.head_commit.message, '[ref]') || contains(github.event.head_commit.message, '[details]')
     runs-on: windows-2025
-    timeout-minutes: 25
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        phase: ${{ fromJSON(contains(github.event.head_commit.message, '[details]') && '["details"]' || '["stock","sab"]') }}
     steps:
       - uses: actions/checkout@v4
-      - name: Stock Explorer, then StartAllBack
+      - name: Picture and weigh
         shell: powershell
         run: |
           $env:LAB_OUT = "$env:RUNNER_TEMP\lab"
-          powershell -NoProfile -ExecutionPolicy Bypass -File lab\reference.ps1
+          powershell -NoProfile -ExecutionPolicy Bypass -File lab\reference.ps1 -Phase ${{ matrix.phase }}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: reference, path: '${{ runner.temp }}/lab', retention-days: 2 }
+        with: { name: 'ref-${{ matrix.phase }}', path: '${{ runner.temp }}/lab', retention-days: 2 }
   build:
+    if: github.ref == 'refs/heads/startallback'
     runs-on: windows-2025
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [test, bar, search]
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
@@ -34,14 +45,36 @@ jobs:
           workspaces: |
             .
             plugins/rust-search
-      - name: Test and build the shell parts
+      - name: ${{ matrix.part }}
         shell: bash
         run: |
-          set -e
-          cargo test --release -p winrust-common -p topbar --bin topbar --lib 2>&1 | tail -40
-          cargo build --release -p topbar -p reshell -p rust-explorer -p rs-shell
-          cargo build --release --manifest-path plugins/rust-search/Cargo.toml
-          mkdir -p out && cp target/release/{topbar,reshell,rust-explorer,rs-shell}.exe plugins/rust-search/target/release/{rs,rs-launcher}.exe out/
+          set -eo pipefail
+          mkdir -p out
+          case ${{ matrix.part }} in
+            test) cargo test --release -p winrust-common -p topbar 2>&1 | tail -60 ;;
+            bar) cargo build --release -p topbar -p reshell -p rust-explorer -p rs-shell 2>&1 | tail -60
+                 cp target/release/{topbar,reshell,rust-explorer,rs-shell}.exe out/ ;;
+            search) cargo build --release --manifest-path plugins/rust-search/Cargo.toml 2>&1 | tail -30
+                 cp plugins/rust-search/target/release/{rs,rs-launcher}.exe out/ ;;
+          esac
           ls -la out
       - uses: actions/upload-artifact@v4
-        with: { name: exes, path: out, retention-days: 2 }
+        if: matrix.part != 'test'
+        with: { name: 'exes-${{ matrix.part }}', path: out, retention-days: 2 }
+  winrust:
+    needs: build
+    if: ${{ !cancelled() && github.ref == 'refs/heads/startallback' }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'exes-*', path: exes, merge-multiple: true }
+      - name: Picture and weigh
+        shell: powershell
+        run: |
+          $env:LAB_OUT = "$env:RUNNER_TEMP\lab"
+          powershell -NoProfile -ExecutionPolicy Bypass -File lab\winrust.ps1 -Exes exes
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: winrust, path: '${{ runner.temp }}/lab', retention-days: 2 }
