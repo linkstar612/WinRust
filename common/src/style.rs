@@ -1411,6 +1411,8 @@ pub fn ui_face() -> &'static str {
         s if s.mono() => "Consolas",
         Style::Win98 => "Tahoma",
         Style::Mac => mac_face(),
+        // Explorer's taskbar, and StartAllBack's Start with it, keep the plain face on Windows 11 too
+        Style::Sab => custom_ui_font().map_or_else(windows_face, |f| intern_face(&f)),
         _ => sans_face(),
     }
 }

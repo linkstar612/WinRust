@@ -479,6 +479,9 @@ pub fn load_apps() {
             } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk") || x.eq_ignore_ascii_case("appref-ms") || all && x.eq_ignore_ascii_case("url")) {
                 // .appref-ms: a ClickOnce app's Start entry (it has no .lnk, and the Apps folder ids below skip it)
                 let name = p.file_stem().unwrap_or_default().to_string_lossy().to_string();
+                if all && depth == 0 && name.eq_ignore_ascii_case("Administrative Tools") {
+                    continue; // Windows 11's link to the folder of that name, which is in the list itself
+                }
                 let entry = AppEntry::new(winrust_common::tables::start_name(&name).to_owned(), wide(&p.to_string_lossy()), false);
                 if all || !entry.lower.contains("uninstall") {
                     // On Windows the directory enumeration already returned these timestamps.
@@ -719,22 +722,17 @@ fn folder_target(id: &str, roots: &mut std::collections::HashMap<String, String>
     Some(format!(r"{base}\{rest}").to_lowercase())
 }
 
-/// What the shell calls a folder of the Start menu: "Administrative Tools" is "Windows Tools" on Windows 11.
+/// What the shell calls a folder of the Start menu: "Administrative Tools" is "Windows Tools" on Windows 11. It is in two
+/// places, everybody's and the user's, and either may be the only one that has such a name.
 fn folder_name(folder: &str) -> String {
     use windows_sys::Win32::UI::Shell::{SHFILEINFOW, SHGFI_DISPLAYNAME, SHGetFileInfoW};
-    for var in ["APPDATA", "ProgramData"] {
-        let Some(base) = std::env::var_os(var) else { continue };
-        let dir = PathBuf::from(base).join(r"Microsoft\Windows\Start Menu\Programs").join(folder);
-        if dir.is_dir() {
-            let mut info: SHFILEINFOW = unsafe { zeroed() };
-            let ok = unsafe { SHGetFileInfoW(wide(&dir.to_string_lossy()).as_ptr(), 0, &mut info, size_of::<SHFILEINFOW>() as u32, SHGFI_DISPLAYNAME) };
-            let name = wstr(&info.szDisplayName);
-            if ok != 0 && !name.is_empty() {
-                return name;
-            }
-        }
-    }
-    folder.to_string()
+    let shown = |var: &str| {
+        let dir = PathBuf::from(std::env::var_os(var)?).join(r"Microsoft\Windows\Start Menu\Programs").join(folder);
+        let mut info: SHFILEINFOW = unsafe { zeroed() };
+        let ok = dir.is_dir() && unsafe { SHGetFileInfoW(wide(&dir.to_string_lossy()).as_ptr(), 0, &mut info, size_of::<SHFILEINFOW>() as u32, SHGFI_DISPLAYNAME) } != 0;
+        Some(wstr(&info.szDisplayName)).filter(|name| ok && !name.is_empty() && !name.eq_ignore_ascii_case(folder))
+    };
+    ["ProgramData", "APPDATA"].into_iter().find_map(shown).unwrap_or_else(|| folder.to_string())
 }
 
 /// The classic list goes by file name, as the shell orders files: "Firefox Private Browsing.lnk" comes before "Firefox.lnk".

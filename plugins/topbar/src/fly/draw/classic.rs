@@ -36,7 +36,7 @@ const PLACES: [(&str, &str, bool); 13] = [
     ("\u{EC4F}", "folder:Music", true),
     ("\u{E8B2}", "folder:Videos", true),
     ("\u{E896}", "folder:Downloads", true),
-    ("\u{F8A6}", "shell:::{21EC2020-3AEA-1069-A2DD-08002B30309D}", true),
+    ("\u{F8A6}", cascade::CONTROL_PANEL, true),
     ("\u{E713}", "ms-settings:", true),
     ("\u{E772}", "shell:::{A8A91A66-3A7D-4424-8D24-04E180695C7A}", false),
     ("\u{E912}", "shell:::{D20EA4E1-3957-11D2-A40B-0C5020524153}", true),

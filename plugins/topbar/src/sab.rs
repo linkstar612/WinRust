@@ -3,7 +3,6 @@
 //! The numbers were read off StartAllBack 3.9 on Windows Server 2025 at 100 % (lab\reference.ps1 pictures it).
 
 use super::*;
-use windows_sys::Win32::Graphics::GdiPlus::{GdipCreateLineBrush, GdipFillPolygon, GpLineGradient, PointF, WrapModeTileFlipXY};
 
 /// The look is on, and the bar lies along the top or bottom edge (a side bar keeps the common layout).
 pub(crate) fn on() -> bool {
@@ -37,32 +36,55 @@ fn line_rect(x: i32, bw: i32, h: i32) -> RECT {
 
 /// The four panes of the logo in a box of 25 units: left ones lower, right ones reaching the box's edges.
 const PANES: [[(f32, f32); 4]; 4] = [
-    [(0.0, 3.32), (10.5, 1.95), (10.5, 11.74), (0.0, 11.74)],
+    [(0.0, 3.31), (10.5, 1.95), (10.5, 11.74), (0.0, 11.74)],
     [(11.88, 1.73), (25.0, 0.02), (25.0, 11.74), (11.88, 11.74)],
-    [(0.0, 13.12), (10.5, 13.12), (10.5, 23.09), (0.0, 21.75)],
+    [(0.0, 13.12), (10.5, 13.12), (10.5, 23.12), (0.0, 21.76)],
     [(11.88, 13.12), (25.0, 13.12), (25.0, 25.0), (11.88, 23.31)],
 ];
 
-/// `plain`: in one colour, as it is while the pointer is on it or Start is open. Its own blue deepens from corner to corner.
+/// Its own blue, red green and blue in the top left and the bottom right corner.
+const BLUE: [[f32; 3]; 2] = [[0.0, 121.34, 206.57], [0.0, 97.92, 224.02]];
+
+/// How much of a square `n` units wide with its corner at (`x`, `y`) the panes cover, 0 to 1.
+fn coverage(x: f32, y: f32, n: f32) -> f32 {
+    const PARTS: i32 = 8;
+    let edge = |a: (f32, f32), b: (f32, f32), x: f32| a.1 + (b.1 - a.1) * (x - a.0) / (b.0 - a.0);
+    let part = |i: i32| {
+        let x = x + n * (i as f32 + 0.5) / PARTS as f32;
+        let pane = PANES.iter().filter(|p| p[0].0 <= x && x < p[1].0);
+        pane.map(|p| (edge(p[3], p[2], x).min(y + n) - edge(p[0], p[1], x).max(y)).max(0.0) / n).sum::<f32>()
+    };
+    (0..PARTS).map(part).sum::<f32>() / PARTS as f32
+}
+
+/// `plain`: in one colour, as it is while the pointer is on it or Start is open. Px by px, because GDI+ has only four steps
+/// between a px that is covered and one that is not: the slanted edges came out ragged.
 unsafe fn logo(dc: HDC, r: RECT, plain: Option<u32>) {
-    let mut g: *mut GpGraphics = null_mut();
-    if GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
+    let k = display_scale();
+    let n = (25.0 * k).ceil() as i32;
+    let (x, y) = (r.left + (15.0 * k).round() as i32, r.top + (((r.bottom - r.top) as f32 - 25.0 * k) / 2.0).floor() as i32);
+    let (bmp, bits) = mac::dib(dc, n, n);
+    if bmp.is_null() || bits.is_null() {
         return;
     }
-    GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
-    GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
-    let k = display_scale();
-    let (x, y) = (r.left as f32 + 15.0 * k, r.top as f32 + (((r.bottom - r.top) as f32 - 25.0 * k) / 2.0).floor());
-    let argb = |c: u32| 0xFF00_0000 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255);
-    let (from, to) = plain.map_or((rgb(0, 120, 207), rgb(0, 98, 225)), |c| (c, c));
-    let mut br: *mut GpLineGradient = null_mut();
-    GdipCreateLineBrush(&PointF { X: x, Y: y }, &PointF { X: x + 25.0 * k, Y: y + 25.0 * k }, argb(from), argb(to), WrapModeTileFlipXY, &mut br);
-    for pane in PANES {
-        let pts = pane.map(|(px, py)| PointF { X: x + px * k, Y: y + py * k });
-        GdipFillPolygon(g, br as *mut GpBrush, pts.as_ptr(), pts.len() as i32, FillModeAlternate);
+    let mem = CreateCompatibleDC(dc);
+    let was = SelectObject(mem, bmp);
+    BitBlt(mem, 0, 0, n, n, dc, x, y, SRCCOPY);
+    GdiFlush();
+    for (i, px) in std::slice::from_raw_parts_mut(bits, (n * n) as usize).iter_mut().enumerate() {
+        let (ux, uy, unit) = ((i as i32 % n) as f32 / k, (i as i32 / n) as f32 / k, 1.0 / k);
+        let (part, along) = (coverage(ux, uy, unit), (ux + uy + unit) / 50.0);
+        let ink = plain.map_or_else(|| std::array::from_fn(|c| BLUE[0][c] + (BLUE[1][c] - BLUE[0][c]) * along), |c| [0, 8, 16].map(|s| (c >> s & 255) as f32));
+        let mixed = |c: usize| {
+            let under = (*px >> (16 - 8 * c) & 255) as f32;
+            ((under + (ink[c] - under) * part).round() as u32) << (16 - 8 * c)
+        };
+        *px = *px & 0xFF00_0000 | mixed(0) | mixed(1) | mixed(2);
     }
-    GdipDeleteBrush(br as *mut GpBrush);
-    GdipDeleteGraphics(g);
+    BitBlt(dc, x, y, n, n, mem, 0, 0, SRCCOPY);
+    SelectObject(mem, was);
+    DeleteDC(mem);
+    DeleteObject(bmp);
 }
 
 /// The font of the arrow that shows the hidden tray icons: smaller than the other symbols.
@@ -264,6 +286,15 @@ mod tests {
         assert_eq!(fit::compact_width(ICON, AIR), 58);
         let r = line_rect(APPS + 58, 58, BAR); // the second button of the reference picture: the line spans 122..168
         assert_eq!((r.left, r.right, r.top, r.bottom), (122, 168, 38, 40));
+    }
+
+    #[test]
+    fn the_logo_covers_what_it_covers_in_startallback() {
+        // px of the reference picture at 100 %: its blue divided by the blue of a covered px there
+        for (x, y, part) in [(2, 2, 0.014), (9, 2, 0.919), (10, 5, 0.502), (11, 5, 0.127), (5, 11, 0.745), (5, 12, 0.0), (5, 13, 0.87), (2, 22, 0.079), (8, 22, 0.857), (12, 23, 0.393), (24, 24, 0.942), (20, 8, 1.0)] {
+            let ours = coverage(x as f32, y as f32, 1.0);
+            assert!((ours - part).abs() < 0.012, "px {x},{y}: {ours} is not {part}");
+        }
     }
 
     #[test]
