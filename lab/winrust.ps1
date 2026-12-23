@@ -32,7 +32,7 @@ $startX = @{ startallback = 28; win7 = 24; 'win11-dark' = 884 }[$Style]; if (-no
 $panel = { [Desk]::Up('topbar_fly') -or [Desk]::Up('topbar_trayfly') }
 function Close-Fly { foreach ($i in 1..5) { if (-not (& $panel)) { return }; if ($i -lt 3) { [Desk]::Key(0x1B) } else { [Desk]::Click(1850, 420, $false) }; [void](Wait-Until { -not (& $panel) } 1) } }
 $openFolder = if ($Ribbon) { { param($d) Start-Process $d } } else { { param($d) Start-Process "$home2\rust-explorer.exe" "`"$d`"" } }
-if ($Use) { Start-Sleep -Seconds 12; . "$PSScriptRoot\use.ps1"; Get-Content "$env:LOCALAPPDATA\rs-shell\log.txt" -Tail 20; 'WINRUST-EXIT 0'; exit 0 }
+if ($Use) { Start-Sleep -Seconds 12; . "$PSScriptRoot\use.ps1"; Get-Content "$env:LOCALAPPDATA\rs-shell\log.txt" -Tail 20; $n = [int]($script:good -ne $script:tried); "WINRUST-EXIT $n"; exit $n }
 if ($Clicks) { Start-Sleep -Seconds 12; . "$PSScriptRoot\clicks.ps1"; Save-Clicks { Close-Fly; Open-Start }; Get-Content "$env:LOCALAPPDATA\rs-shell\log.txt" -Tail 20; 'WINRUST-EXIT 0'; exit 0 }
 if ($Tray) { Start-Sleep -Seconds 12; Save-Inputs; Get-Content "$env:LOCALAPPDATA\rs-shell\log.txt" -Tail 20; 'WINRUST-EXIT 0'; exit 0 }
 if ($Weigh) {
@@ -56,8 +56,8 @@ if ($Ribbon) {
   Show-Windows 'after the File Explorer button' $null
   [Desk]::All() | Where-Object { $_.Visible -and $_.Class -eq 'CabinetWClass' } | ForEach-Object { [Desk]::Close($_.H) }; Start-Sleep -Seconds 1
   . "$PSScriptRoot\start.ps1"; Open-Start; foreach ($c in 'NOTE'.ToCharArray()) { [Desk]::Key([byte][char]$c); Start-Sleep -Milliseconds 120 }; Start-Sleep -Seconds 1
-  [Desk]::Click(80, 969, $false); "See more results: $(Wait-Until { [Desk]::Up('CabinetWClass') } 12)"; Start-Sleep -Seconds 3; Save-Picture 'r-results'
-  Show-Windows 'after See more results' $null; 'WINRUST-EXIT 0'; exit 0
+  [Desk]::Click(80, 969, $false); $more = Wait-Until { [Desk]::All() | Where-Object { $_.Visible -and $_.Class -eq 'CabinetWClass' -and $_.Title -like 'note*' } } 12; "See more results: $more"; Start-Sleep -Seconds 3; Save-Picture 'r-results'
+  Show-Windows 'after See more results' $null; if (-not $more) { 'WINRUST-EXIT 1'; exit 1 }; 'WINRUST-EXIT 0'; exit 0
 }
 Measure-Folders $Label $names $openFolder
 $t = foreach ($i in 1..8) { $ms = [Desk]::TimeStart('topbar_fly', 200, $startX, 1060); Start-Sleep -Milliseconds 900; if ($i -eq 2) { Save-Picture "$Label-start" }; Close-Fly; Start-Sleep -Milliseconds 400; [math]::Round($ms, 1) }
