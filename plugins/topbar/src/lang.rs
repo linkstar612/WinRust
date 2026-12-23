@@ -419,6 +419,11 @@ pub(crate) unsafe fn stop() {
     LANG_WORK.lock().unwrap().take();
 }
 
+/// More than one keyboard or input method is set up.
+pub(crate) fn several() -> bool {
+    unsafe { GetKeyboardLayoutList(0, null_mut()) > 1 }
+}
+
 /// Whether this tick of the 80 ms timer looks at the language. Only a Chinese input method changes its mode without a change of layout or
 /// focus: there every tick counts. Elsewhere every fifth does: a look wakes a worker, waits for its reply and asks the text services.
 pub(crate) unsafe fn lang_due() -> bool {

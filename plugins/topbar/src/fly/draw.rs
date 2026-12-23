@@ -142,10 +142,11 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
         Kind::Menu => paint_menu(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Tools => paint_tools(dc, w, h, f_glyph),
         Kind::Start if classic::on() => {
-            let f_head = font(&face, 15, 400);
-            classic::paint(dc, w, h, [f_txt, f_small, f_glyph, f_gs, f_head]);
+            let (f_head, f_arrow) = (font(&face, 15, 400), font(&gface, 13, 400));
+            classic::paint(dc, w, h, [f_txt, f_small, f_glyph, f_arrow, f_head]);
             SelectObject(dc, f_txt);
             DeleteObject(f_head);
+            DeleteObject(f_arrow);
         }
         Kind::Start if style() == i18n::style::Style::Win7 => paint_start_win7(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title),
         Kind::Start if crate::mac() => mac_start(dc, w, h, &hot, [f_txt, f_small, f_glyph, f_gs, f_semi]),

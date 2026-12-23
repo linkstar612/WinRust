@@ -421,6 +421,11 @@ pub(super) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
     }
 }
 
+/// The room around a tip's text.
+fn tip_air() -> (i32, i32) {
+    if soft::on() { (sc(7), sc(6)) } else { (sc(8), sc(5)) }
+}
+
 pub(super) unsafe fn tip_font() -> HFONT {
     hint_font(sc(12))
 }
@@ -995,13 +1000,19 @@ pub(super) unsafe extern "system" fn tip_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
     if shot::notice_on() {
         paint_notice_bar(mdc, r);
     } else {
-        fill(mdc, r, pal().line, sc(8));
-        fill(mdc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, pal().bg, sc(8));
+        if soft::on() {
+            fill(mdc, r, rgb(44, 44, 44), 0);
+        } else {
+            fill(mdc, r, pal().line, sc(8));
+            fill(mdc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, pal().bg, sc(8));
+        }
         let f = tip_font();
         let of = SelectObject(mdc, f);
         SetBkMode(mdc, TRANSPARENT as i32);
-        let tr = RECT { left: sc(8), top: sc(5), right: r.right - sc(8), bottom: r.bottom - sc(5) };
-        TIP.with_borrow(|s| winrust_common::dwrite::draw_text(mdc, s, tr, pal().text, DT_LEFT | DT_NOPREFIX | DT_WORDBREAK));
+        let (ax, ay) = tip_air();
+        let tr = RECT { left: ax, top: ay, right: r.right - ax, bottom: r.bottom - ay };
+        let flags = DT_LEFT | DT_NOPREFIX | DT_WORDBREAK;
+        TIP.with_borrow(|s| (soft::on() && soft::draw(mdc, s, tr, pal().text, flags)) || winrust_common::dwrite::draw_text(mdc, s, tr, pal().text, flags));
         SelectObject(mdc, of);
         DeleteObject(f);
     }
@@ -1152,11 +1163,13 @@ pub(super) unsafe fn show_tip_at(s: String, cx: i32, buttons: bool, anchor: Opti
     thumb_drop();
     let (dc, f) = (GetDC(tw), tip_font());
     let of = SelectObject(dc, f);
-    let (tw_px, th_px) = winrust_common::dwrite::measure_text(dc, &s, sc(280), DT_NOPREFIX | DT_WORDBREAK);
+    let flags = DT_NOPREFIX | DT_WORDBREAK;
+    let (tw_px, th_px) = if soft::on() { soft::measure(dc, &s, sc(280), flags) } else { winrust_common::dwrite::measure_text(dc, &s, sc(280), flags) };
     SelectObject(dc, of);
     DeleteObject(f);
     ReleaseDC(tw, dc);
-    let (w, h) = (tw_px + sc(16), th_px + sc(10));
+    let ((ax, ay), rad) = (tip_air(), if soft::on() { 0 } else { 8 });
+    let (w, h) = (tw_px + 2 * ax, th_px + 2 * ay);
     TIP.set(s);
     TIP_BTNS.set(Vec::new());
     if let Some(pt) = anchor {
@@ -1164,9 +1177,9 @@ pub(super) unsafe fn show_tip_at(s: String, cx: i32, buttons: bool, anchor: Opti
         mi.cbSize = size_of::<MONITORINFO>() as _;
         GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut mi);
         let (x, y) = tray::hover::position(mi.rcMonitor, pt, w, h, sc(22));
-        SetWindowRgn(tw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(8), rr(8)), 1);
+        SetWindowRgn(tw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(rad), rr(rad)), 1);
         SetWindowPos(tw, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    } else { place_tip(tw, w, h, cx, 8); }
+    } else { place_tip(tw, w, h, cx, rad); }
     InvalidateRect(tw, null(), 1);
     true
 }
@@ -1212,7 +1225,8 @@ unsafe fn place_tip(tw: HWND, w: i32, h: i32, cx: i32, rad: i32) {
         return;
     }
     let x = (cx - w / 2).min(ml + mw - w - sc(4)).max(ml + sc(4));
-    SetWindowPos(tw, HWND_TOPMOST, x, if at_top() { mt + bar_h() - bar_off() + sc(6) } else { bar_top() + bar_off() - h - sc(6) }, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    let gap = sc(if soft::on() { 8 } else { 6 });
+    SetWindowPos(tw, HWND_TOPMOST, x, if at_top() { mt + bar_h() - bar_off() + gap } else { bar_top() + bar_off() - h - gap }, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
 }
 
 /// The pointer is still about where the switcher found it: a hand resting on the mouse while typing Alt+Tab nudges it a

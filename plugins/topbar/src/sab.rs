@@ -3,7 +3,7 @@
 //! The numbers were read off StartAllBack 3.9 on Windows Server 2025 at 100 % (lab\reference.ps1 pictures it).
 
 use super::*;
-use windows_sys::Win32::Graphics::GdiPlus::{GdipFillPolygon, PointF};
+use windows_sys::Win32::Graphics::GdiPlus::{GdipCreateLineBrush, GdipFillPolygon, GpLineGradient, PointF, WrapModeTileFlipXY};
 
 /// The look is on, and the bar lies along the top or bottom edge (a side bar keeps the common layout).
 pub(crate) fn on() -> bool {
@@ -36,14 +36,14 @@ fn line_rect(x: i32, bw: i32, h: i32) -> RECT {
 }
 
 /// The four panes of the logo in a box of 25 units: left ones lower, right ones reaching the box's edges.
-const PANES: [([(f32, f32); 4], u32); 4] = [
-    ([(0.0, 3.4), (10.6, 2.0), (10.6, 11.8), (0.0, 11.8)], rgb(0, 116, 211)),
-    ([(11.9, 1.8), (25.0, 0.0), (25.0, 11.8), (11.9, 11.8)], rgb(0, 108, 216)),
-    ([(0.0, 13.2), (10.6, 13.2), (10.6, 23.0), (0.0, 21.6)], rgb(0, 110, 215)),
-    ([(11.9, 13.2), (25.0, 13.2), (25.0, 25.0), (11.9, 23.2)], rgb(0, 102, 221)),
+const PANES: [[(f32, f32); 4]; 4] = [
+    [(0.0, 3.32), (10.5, 1.95), (10.5, 11.74), (0.0, 11.74)],
+    [(11.88, 1.73), (25.0, 0.02), (25.0, 11.74), (11.88, 11.74)],
+    [(0.0, 13.12), (10.5, 13.12), (10.5, 23.09), (0.0, 21.75)],
+    [(11.88, 13.12), (25.0, 13.12), (25.0, 25.0), (11.88, 23.31)],
 ];
 
-/// `plain`: in one colour, as it is while the pointer is on it or Start is open.
+/// `plain`: in one colour, as it is while the pointer is on it or Start is open. Its own blue deepens from corner to corner.
 unsafe fn logo(dc: HDC, r: RECT, plain: Option<u32>) {
     let mut g: *mut GpGraphics = null_mut();
     if GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
@@ -52,16 +52,30 @@ unsafe fn logo(dc: HDC, r: RECT, plain: Option<u32>) {
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
     let k = display_scale();
-    let (x, y) = (r.left as f32 + 15.0 * k, r.top as f32 + ((r.bottom - r.top) as f32 - 25.0 * k) / 2.0);
-    for (pane, c) in PANES {
+    let (x, y) = (r.left as f32 + 15.0 * k, r.top as f32 + (((r.bottom - r.top) as f32 - 25.0 * k) / 2.0).floor());
+    let argb = |c: u32| 0xFF00_0000 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255);
+    let (from, to) = plain.map_or((rgb(0, 120, 207), rgb(0, 98, 225)), |c| (c, c));
+    let mut br: *mut GpLineGradient = null_mut();
+    GdipCreateLineBrush(&PointF { X: x, Y: y }, &PointF { X: x + 25.0 * k, Y: y + 25.0 * k }, argb(from), argb(to), WrapModeTileFlipXY, &mut br);
+    for pane in PANES {
         let pts = pane.map(|(px, py)| PointF { X: x + px * k, Y: y + py * k });
-        let c = plain.unwrap_or(c);
-        let mut br: *mut GpSolidFill = null_mut();
-        GdipCreateSolidFill(0xFF00_0000 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255), &mut br);
         GdipFillPolygon(g, br as *mut GpBrush, pts.as_ptr(), pts.len() as i32, FillModeAlternate);
-        GdipDeleteBrush(br as *mut GpBrush);
     }
+    GdipDeleteBrush(br as *mut GpBrush);
     GdipDeleteGraphics(g);
+}
+
+/// The font of the arrow that shows the hidden tray icons: smaller than the other symbols.
+unsafe fn arrow_font() -> HFONT {
+    thread_local! { static FONT: Cell<(i32, HFONT)> = const { Cell::new((0, null_mut())) }; }
+    let (px, was) = (sc(12), FONT.get());
+    if was.0 != px {
+        if !was.1.is_null() {
+            DeleteObject(was.1);
+        }
+        FONT.set((px, CreateFontW(-px, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::icon_face()).as_ptr())));
+    }
+    FONT.get().1
 }
 
 pub(super) unsafe fn paint(dc: HDC, cr: RECT, [f_txt, f_small, f_glyph, _]: [HFONT; 4]) {
@@ -148,8 +162,9 @@ pub(super) unsafe fn paint(dc: HDC, cr: RECT, [f_txt, f_small, f_glyph, _]: [HFO
     if has_chevron {
         let r = cell(l.apps.0, sc(CELL));
         lit(TAPP, hot == TAPP, r);
-        let turn = hv(TF_KEY, IsWindowVisible(TRAYFLY.get()) != 0);
-        chevron(dc, (r.left + r.right) / 2, mid, sc(5), if at_top() { 180.0 } else { 0.0 } + 180.0 * turn, p.text);
+        let open = IsWindowVisible(TRAYFLY.get()) != 0;
+        SelectObject(dc, arrow_font());
+        text(dc, if open == at_top() { "\u{E70E}" } else { "\u{E70D}" }, r, p.text, DT_CENTER);
     }
     let bar = bar_idx();
     TAPPS.with_borrow(|t| {
@@ -166,7 +181,7 @@ pub(super) unsafe fn paint(dc: HDC, cr: RECT, [f_txt, f_small, f_glyph, _]: [HFO
     });
     widgets::paint(dc, l.wid.0, 0, h);
     argus::place_tray(l.sys.0, l.sys.1, 0, h);
-    paint_power(dc, &l, hot, f_glyph, |s, len| cell(s, len));
+    paint_power(dc, &l, hot, f_glyph, &cell);
 
     // the volume, the network, the language and quick settings, a cell each
     for (id, x, w) in cells(&l) {
@@ -178,7 +193,7 @@ pub(super) unsafe fn paint(dc: HDC, cr: RECT, [f_txt, f_small, f_glyph, _]: [HFO
                 let (vol, muted) = VOL.get();
                 text(dc, if muted || vol == 0 { "\u{E74F}" } else if vol < 34 { "\u{E993}" } else if vol < 67 { "\u{E994}" } else { "\u{E995}" }, r, p.text, DT_CENTER);
             }
-            WIFI_I => net_icon(dc, (r.left + r.right) / 2, mid, icon_sc(16), f_glyph),
+            WIFI_I => net_icon(dc, (r.left + r.right) / 2, mid, sc(16), f_glyph),
             LANG => {
                 SelectObject(dc, f_small);
                 paint_language(dc, r, p.text);
@@ -192,14 +207,14 @@ pub(super) unsafe fn paint(dc: HDC, cr: RECT, [f_txt, f_small, f_glyph, _]: [HFO
     lit(CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only(), cb);
     let (tm, dt) = clock_texts();
     SelectObject(dc, f_small);
-    text(dc, &tm, RECT { top: sc(2), bottom: sc(21), ..cb }, p.text, DT_CENTER);
-    text(dc, &dt, RECT { top: sc(19), bottom: sc(38), ..cb }, p.text, DT_CENTER);
+    text(dc, &tm, RECT { top: sc(4), bottom: sc(20), ..cb }, p.text, DT_CENTER);
+    text(dc, &dt, RECT { top: sc(21), bottom: sc(37), ..cb }, p.text, DT_CENTER);
 
     let br = cell(l.clock.1, sc(CELL));
     lit(BELL, hot == BELL, br);
     let waiting = notif::LIST.lock().is_ok_and(|n| n.as_ref().is_some_and(|n| !n.is_empty()));
     SelectObject(dc, f_glyph);
-    text(dc, if waiting { "\u{F2A5}" } else { "\u{EA8F}" }, br, if waiting { rgb(168, 165, 162) } else { p.text }, DT_CENTER);
+    text(dc, if waiting { "\u{F2A5}" } else { "\u{F2A3}" }, br, if waiting { rgb(168, 165, 162) } else { p.text }, DT_CENTER);
     let t = hv(SHOWDESK, hot == SHOWDESK);
     if t > 0.01 {
         fill(dc, cell(cr.right - sc(DESK), sc(DESK)), mix(p.bg, p.active, t), 0);
@@ -253,7 +268,7 @@ mod tests {
 
     #[test]
     fn the_logo_stays_in_its_box() {
-        for (pane, _) in PANES {
+        for pane in PANES {
             assert!(pane.iter().all(|&(x, y)| (0.0..=25.0).contains(&x) && (0.0..=25.0).contains(&y)));
         }
     }

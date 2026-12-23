@@ -58,6 +58,14 @@ pub fn can_hibernate() -> bool {
     ok && c.SystemS4 && c.HiberFilePresent
 }
 
+/// The PC has a sleep state: S1 to S3, or Modern Standby. A virtual machine often has none.
+pub fn can_sleep() -> bool {
+    use windows_sys::Win32::System::Power::{GetPwrCapabilities, SYSTEM_POWER_CAPABILITIES};
+    let mut c: SYSTEM_POWER_CAPABILITIES = unsafe { std::mem::zeroed() };
+    let ok = unsafe { GetPwrCapabilities(&mut c) };
+    ok && (c.SystemS1 || c.SystemS2 || c.SystemS3 || c.AoAc)
+}
+
 /// Fast Startup (hybrid shut down) is on in Windows: `HiberbootEnabled` is 1 and hibernation is available.
 /// Windows' own Shut down keeps the kernel session then, and so does ours (#1038).
 pub fn fast_startup() -> bool {

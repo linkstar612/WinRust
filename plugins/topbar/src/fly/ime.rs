@@ -215,9 +215,10 @@ pub(super) unsafe fn paint(dc: HDC, query: &str, field: RECT) -> bool {
         RestoreDC(dc, saved);
     }
     let cx = x + caret + sc(1);
-    let top = field.top + sc(8);
-    let bottom = field.bottom - sc(8);
-    fill(dc, RECT { left: cx, top, right: cx + sc(if crate::mac() { 2 } else { 1 }).max(1), bottom }, pal().accent, 0);
+    let (above, below, color) = if classic::on() { (sc(4), sc(5), i18n::style::rgb(230, 230, 230)) } else { (sc(8), sc(8), pal().accent) }; // the classic Start's box is lower
+    let top = field.top + above;
+    let bottom = field.bottom - below;
+    fill(dc, RECT { left: cx, top, right: cx + sc(if crate::mac() { 2 } else { 1 }).max(1), bottom }, color, 0);
     let anchor = (cx, top, bottom);
     if ANCHOR.replace(Some(anchor)) != Some(anchor) { position(FH.get()); }
     len != 0

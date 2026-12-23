@@ -6,6 +6,7 @@ Set-Content "$docs\notes.txt" 'x'; Set-Content "$docs\page.html" 'x'
 function Open-Start { if (-not [Desk]::Up('topbar_fly')) { [void][Desk]::TimeStart('topbar_fly', 200, 28, 1060) }; Start-Sleep -Milliseconds 700 }
 function Shot($name, $x, $y, [switch]$click, [int]$wait = 700) { if ($click) { [Desk]::Click($x, $y, $false) } else { [void][Desk]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 60; [void][Desk]::SetCursorPos($x + 1, $y) }; Start-Sleep -Milliseconds $wait; Save-Picture $name }
 Open-Start; Shot 'd-row-hover' 100 ($top + 6 + 22 * 6 + 11)
+Shot 'd-folder-hover' 100 572; Shot 'd-folder-open' 100 572 -click; Close-Fly
 Close-Fly; Open-Start; Shot 'd-docs' 360 ($top + 87 + 16) -click -wait 1500; Show-Windows 'documents menu' $null
 [Desk]::Key(0x1B); Close-Fly; Open-Start; Shot 'd-user' 360 ($top + 52 + 16) -click -wait 1500
 [Desk]::Key(0x1B); Close-Fly; Open-Start; Shot 'd-cpl' 360 ($top + 265 + 16) -click -wait 2000

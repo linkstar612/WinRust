@@ -470,16 +470,17 @@ pub fn load_apps() {
     if APPS_LOADING.swap(true, Acquire) {
         return;
     }
-    fn walk(dir: &std::path::Path, depth: u8, out: &mut Vec<AppEntry>, born: &mut std::collections::HashMap<String, u64>) {
+    let classic = classic::on(); // that list has whatever the folders have, web links and uninstallers too
+    fn walk(dir: &std::path::Path, depth: u8, all: bool, out: &mut Vec<AppEntry>, born: &mut std::collections::HashMap<String, u64>) {
         for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
             let p = e.path();
             if depth < 4 && e.file_type().is_ok_and(|t| t.is_dir() || (t.is_symlink() && p.is_dir())) {
-                walk(&p, depth + 1, out, born);
-            } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk") || x.eq_ignore_ascii_case("appref-ms")) {
+                walk(&p, depth + 1, all, out, born);
+            } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk") || x.eq_ignore_ascii_case("appref-ms") || all && x.eq_ignore_ascii_case("url")) {
                 // .appref-ms: a ClickOnce app's Start entry (it has no .lnk, and the Apps folder ids below skip it)
                 let name = p.file_stem().unwrap_or_default().to_string_lossy().to_string();
                 let entry = AppEntry::new(winrust_common::tables::start_name(&name).to_owned(), wide(&p.to_string_lossy()), false);
-                if !entry.lower.contains("uninstall") {
+                if all || !entry.lower.contains("uninstall") {
                     // On Windows the directory enumeration already returned these timestamps.
                     if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk"))
                         && let Some(time) = e.metadata().and_then(|m| m.created()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()) {
@@ -495,10 +496,10 @@ pub fn load_apps() {
     let mut v = Vec::new();
     for (var, sub) in [("ProgramData", r"Microsoft\Windows\Start Menu\Programs"), ("APPDATA", r"Microsoft\Windows\Start Menu\Programs")] {
         if let Some(b) = std::env::var_os(var) {
-            walk(&PathBuf::from(b).join(sub), 0, &mut v, &mut born);
+            walk(&PathBuf::from(b).join(sub), 0, classic, &mut v, &mut born);
         }
     }
-    let like = crate::opt(crate::Opt::StartAll) == 0;
+    let like = crate::opt(crate::Opt::StartAll) == 0 && !classic;
     // like Windows' Start: a shortcut the Apps folder also lists (by its target) is one entry, under the Apps folder's name
     // ("Magnify.lnk" is "Magnifier"). Only a target that one shortcut alone has: several command prompts all point at cmd.exe
     let mut by_target = std::collections::HashMap::<String, Option<usize>>::new();
@@ -545,7 +546,7 @@ pub fn load_apps() {
     // Store apps (Settings, Calculator, Terminal, Photos...) have no .lnk: the shell's Apps folder lists them
     let have: HashSet<String> = v.iter().map(|a| a.lower.clone()).collect();
     for (name, id, target, time) in folder {
-        let ok = id.contains('!') || has_exe_suffix(&id) || id.starts_with("Microsoft.Windows."); // apps, not docs / web links
+        let ok = id.contains('!') || !classic && (has_exe_suffix(&id) || id.starts_with("Microsoft.Windows.")); // apps, not docs / web links
         if let Some(i) = target.and_then(|t| by_target.get(&t).copied().flatten()) {
             if v[i].name != name {
                 let path = v[i].path.clone();
@@ -596,13 +597,16 @@ pub fn load_apps() {
         });
     }
     *LNK_SEEN.lock().unwrap() = Some(links);
-    v.sort_unstable_by(|a, b| a.lower.cmp(&b.lower));
-    v.dedup_by(|a, b| a.lower == b.lower);
+    v.sort_unstable_by(|a, b| a.lower.cmp(&b.lower).then_with(|| a.group.cmp(&b.group)));
+    v.dedup_by(|a, b| a.lower == b.lower && (!classic || a.group == b.group));
     // a row for every Start menu folder with several apps in it (#273): "group:<folder>" opens and closes it
     let mut count = std::collections::BTreeMap::<String, u32>::new();
     v.iter().filter_map(|a| a.group.clone()).for_each(|g| *count.entry(g).or_default() += 1);
-    v.extend(count.into_iter().filter(|c| c.1 > 1).map(|(g, _)| { let id = wide(&format!("{GROUP}{g}")); AppEntry::new(g, id, false) }));
+    v.extend(count.into_iter().filter(|c| c.1 > 1 || classic).map(|(g, _)| { let id = wide(&format!("{GROUP}{g}")); AppEntry::new(if classic { folder_name(&g) } else { g }, id, false) }));
     v.sort_unstable_by(|a, b| a.lower.cmp(&b.lower));
+    if classic {
+        v = by_file_name(v);
+    }
     // Pre-warm every app icon so opening Start and scrolling down shows icons at once: warming only the first
     // screenful left the rows below it iconless until the worker caught up (a screenshot taken right after
     // scrolling caught blank rows).
@@ -713,6 +717,39 @@ fn folder_target(id: &str, roots: &mut std::collections::HashMap<String, String>
         roots.entry(guid.to_string()).or_insert(s?)
     }};
     Some(format!(r"{base}\{rest}").to_lowercase())
+}
+
+/// What the shell calls a folder of the Start menu: "Administrative Tools" is "Windows Tools" on Windows 11.
+fn folder_name(folder: &str) -> String {
+    use windows_sys::Win32::UI::Shell::{SHFILEINFOW, SHGFI_DISPLAYNAME, SHGetFileInfoW};
+    for var in ["APPDATA", "ProgramData"] {
+        let Some(base) = std::env::var_os(var) else { continue };
+        let dir = PathBuf::from(base).join(r"Microsoft\Windows\Start Menu\Programs").join(folder);
+        if dir.is_dir() {
+            let mut info: SHFILEINFOW = unsafe { zeroed() };
+            let ok = unsafe { SHGetFileInfoW(wide(&dir.to_string_lossy()).as_ptr(), 0, &mut info, size_of::<SHFILEINFOW>() as u32, SHGFI_DISPLAYNAME) };
+            let name = wstr(&info.szDisplayName);
+            if ok != 0 && !name.is_empty() {
+                return name;
+            }
+        }
+    }
+    folder.to_string()
+}
+
+/// The classic list goes by file name, as the shell orders files: "Firefox Private Browsing.lnk" comes before "Firefox.lnk".
+fn by_file_name(v: Vec<AppEntry>) -> Vec<AppEntry> {
+    use windows_sys::Win32::UI::Shell::StrCmpLogicalW;
+    let mut v: Vec<(Vec<u16>, AppEntry)> = v.into_iter().map(|e| (wide(&if e.is_group { e.lower.clone() } else { format!("{}.lnk", e.lower) }), e)).collect();
+    v.sort_by(|a, b| unsafe { StrCmpLogicalW(a.0.as_ptr(), b.0.as_ptr()) }.cmp(&0));
+    v.into_iter().map(|e| e.1).collect()
+}
+
+#[test]
+fn the_classic_list_goes_by_file_name() {
+    let v = ["WSL", "Firefox", "Server Manager", "WSL Settings", "Settings", "Firefox Private Browsing"].map(|n| AppEntry::new(n.to_string(), wide(n), false));
+    let names: Vec<String> = by_file_name(v.into()).into_iter().map(|e| e.name).collect();
+    assert_eq!(names, ["Firefox Private Browsing", "Firefox", "Server Manager", "Settings", "WSL Settings", "WSL"]);
 }
 
 /// The programs that stand alone, then the folders (what is in the open one stays under it), as the classic Start has them.
@@ -1110,7 +1147,11 @@ fn filtered_all() -> (Vec<usize>, Seg) {
             v.extend(first);
         }
         let v = grouped(&keys, v, &lock_open_group());
-        if classic::on() { folders_last(&keys, v) } else { v }
+        if classic::on() {
+            // the classic panels are for the search alone: they are in no folder of the Start menu
+            let listed = |a: &AppEntry| a.is_group || a.is_store || a.path_str.contains(r"\Start Menu\");
+            folders_last(&keys, v).into_iter().filter(|&i| listed(&apps[i])).collect()
+        } else { v }
     } else {
         // typed in the wrong layout: those matches come after the direct ones
         let fq = flip_layout(&q);

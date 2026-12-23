@@ -93,6 +93,7 @@ enum Act {
     PowerNo,     // ...and no
     Page,        // the classic Start: "Back" / "All Programs"
     ClearQuery,  // the classic Start: the cross in the search box
+    More,        // the classic Start: "See more results"
     Media(u8),  // quick settings' player: 0 previous, 1 play / pause, 2 next
     Keyboard,   // the on-screen keyboard button in the Start search field
     Store,      // the mod store banner, always at the top of Start
@@ -1687,6 +1688,7 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
         Act::Keyboard => touch_keyboard(), // the panel stays open: the keys go to its search field
         Act::Link(i) if classic::on() => classic::place_click(FH.get(), i as usize),
         Act::Page => classic::turn_page(),
+        Act::More => classic::more(),
         Act::ClearQuery => {
             QUERY.set(String::new());
             ime::reset_query_caret();

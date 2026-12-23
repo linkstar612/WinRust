@@ -179,7 +179,7 @@ pub(super) fn lang_slot() -> i32 {
         return 0;
     }
     if sab::on() {
-        return sab::CELL;
+        return if lang::several() { sab::CELL } else { 0 }; // as Windows: nothing to tell while there is only one
     }
     // A single CJK layout indicator needs less room than a three-letter tag.
     if !vert() && !has_icon() && LANG_LABEL.with_borrow(|s| s.chars().count() == 1) { 28 } else { SYS_LANG }
@@ -201,7 +201,7 @@ pub(super) fn sys_w() -> i32 {
 /// Width and height of `s` in the font `f` of `dc`.
 pub(super) unsafe fn text_size(dc: HDC, f: HFONT, s: &str) -> (i32, i32) {
     SelectObject(dc, f);
-    winrust_common::dwrite::measure_text(dc, s, 0, DT_SINGLELINE | DT_NOPREFIX)
+    if soft::on() { soft::measure(dc, s, 0, DT_SINGLELINE | DT_NOPREFIX) } else { winrust_common::dwrite::measure_text(dc, s, 0, DT_SINGLELINE | DT_NOPREFIX) }
 }
 
 /// The clock cell: the wider of the time and the date in the bar's own fonts (the ones it paints them with), with the

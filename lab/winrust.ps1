@@ -5,7 +5,7 @@ param([Parameter(Mandatory)][string]$Exes, [string]$Style = 'startallback', [str
 . "$PSScriptRoot\desk.ps1"
 [Desk]::Resize(1920, 1080); Start-Sleep -Seconds 2
 . "$PSScriptRoot\look.ps1"
-$home2 = 'C:\WinRustLab'; New-Item -ItemType Directory -Force $home2 | Out-Null; Copy-Item "$Exes\*.exe" $home2 -Force
+$home2 = 'C:\WinRustLab\rust-explorer'; New-Item -ItemType Directory -Force $home2 | Out-Null; Copy-Item "$Exes\*.exe" $home2 -Force
 New-Item -ItemType Directory -Force "$env:ProgramData\WinRust" | Out-Null
 Set-Content "$env:ProgramData\WinRust\style.txt" $Style -NoNewline
 New-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name AutoRestartShell -Value 0 -PropertyType DWord -Force | Out-Null

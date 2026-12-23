@@ -1,7 +1,11 @@
 # lab
 
-The test bench for the `startallback` branch. It runs on a throwaway Windows Server 2025 runner, never on a PC in use:
-`shell-ab.ps1` pictures and weighs Explorer with StartAllBack, then the same with this branch's bar, Start menu, desktop and search.
+The test bench of the `startallback` branch. It runs on throwaway Windows Server 2025 runners (`.github/workflows/lab.yml`), never on a PC in use.
 
+- `reference.ps1 -Phase stock|sab|details|weigh`: stock Explorer, or Explorer with StartAllBack set up like `sab-settings.json`. Pictures, weights and how fast Start opens.
+- `winrust.ps1 -Exes <folder> [-Style startallback] [-Search] [-Weigh]`: the same for this branch's bar, Start menu, desktop and folder windows. `details.ps1` adds the close pictures of the startallback look.
+- `desk.ps1`: helpers (screen size, pictures, keys, clicks, memory and CPU readings).
+- `look.ps1`: the theme, accent color and Explorer settings both sides share, out of `sab-settings.json`.
 - `sab-settings.json`: the look settings of the StartAllBack setup this branch copies (no license data).
-- `desk.ps1`: helpers (screen size, pictures, keys, memory and CPU readings).
+
+Tags in a commit message choose what runs: `[check]` only compiles, `[ref]` adds stock Windows and StartAllBack, `[weigh]` takes only the weights, on three machines for each shell, `[search]` builds rust-search too, `[details]` (on `lab-ref`) takes only StartAllBack's close pictures.

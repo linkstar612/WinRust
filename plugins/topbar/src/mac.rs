@@ -1209,29 +1209,49 @@ unsafe fn account_picture() -> *mut GpImage {
         }
         CloseHandle(tok);
     }
-    if img.is_null() && style() == Style::Sab {
-        // an account without a picture of its own is shown with Windows' default one
-        let file = std::env::var("ProgramData").unwrap_or_default() + r"\Microsoft\User Account Pictures\user-192.png";
-        if GdipLoadImageFromFile(wide(&file).as_ptr(), &mut img) != 0 {
-            img = null_mut();
-        }
-    }
     PICTURE.set(Some(img as isize));
     img
 }
 
-/// A light ring `s` px across around a grey disc: what the account's picture lies on.
-pub(crate) unsafe fn draw_ring(dc: HDC, s: f32) {
+/// The account's picture as the StartAllBack look has it, `s` px across: on a gray disc with a thin white line along its edge.
+/// An account without a picture of its own gets a white figure there.
+pub(crate) unsafe fn draw_account(dc: HDC, s: f32) {
+    use windows_sys::Win32::Graphics::GdiPlus::{FillModeWinding, GdipAddPathArc, GdipAddPathBezier, GdipAddPathEllipse, GdipClosePathFigure, GdipCreatePath, GdipDeletePath, GdipDrawEllipse, GdipFillPath, GpPath};
+    let k = s / 64.0; // the numbers are for 64 px
     let g = canvas(dc);
     if g.is_null() {
         return;
     }
-    for (c, d) in [(0xFFE6_E6E6u32, 0.0f32), (0xFF66_6666, 1.0)] {
-        let mut br: *mut GpSolidFill = null_mut();
-        GdipCreateSolidFill(c, &mut br);
-        GdipFillEllipse(g, br as *mut GpBrush, d, d, s - 2.0 * d, s - 2.0 * d);
-        GdipDeleteBrush(br as *mut GpBrush);
+    let mut gray: *mut GpSolidFill = null_mut();
+    GdipCreateSolidFill(0xFF66_6666, &mut gray);
+    GdipFillEllipse(g, gray as *mut GpBrush, 0.34 * k, 0.34 * k, s - 0.68 * k, s - 0.68 * k);
+    GdipDeleteBrush(gray as *mut GpBrush);
+    GdipDeleteGraphics(g);
+    let own = draw_avatar(dc, 1.5 * k, 1.5 * k, s - 3.0 * k);
+    let g = canvas(dc);
+    if g.is_null() {
+        return;
     }
+    if !own {
+        // a head, and shoulders with a flat top and a round bottom
+        let mut figure: *mut GpPath = null_mut();
+        GdipCreatePath(FillModeWinding, &mut figure);
+        GdipAddPathEllipse(figure, 23.44 * k, 14.94 * k, 17.12 * k, 17.12 * k);
+        GdipAddPathArc(figure, 17.1 * k, 34.0 * k, 9.2 * k, 9.2 * k, 180.0, 90.0);
+        GdipAddPathArc(figure, 37.7 * k, 34.0 * k, 9.2 * k, 9.2 * k, 270.0, 90.0);
+        GdipAddPathBezier(figure, 46.9 * k, 38.6 * k, 46.9 * k, 44.7 * k, 41.5 * k, 49.0 * k, 32.0 * k, 49.0 * k);
+        GdipAddPathBezier(figure, 32.0 * k, 49.0 * k, 22.5 * k, 49.0 * k, 17.1 * k, 44.7 * k, 17.1 * k, 38.6 * k);
+        GdipClosePathFigure(figure);
+        let mut white: *mut GpSolidFill = null_mut();
+        GdipCreateSolidFill(0xFFFF_FFFF, &mut white);
+        GdipFillPath(g, white as *mut GpBrush, figure);
+        GdipDeleteBrush(white as *mut GpBrush);
+        GdipDeletePath(figure);
+    }
+    let mut line: *mut GpPen = null_mut();
+    GdipCreatePen1(0xFFFF_FFFF, k, UnitPixel, &mut line);
+    GdipDrawEllipse(g, line, 1.95 * k, 1.95 * k, s - 3.9 * k, s - 3.9 * k);
+    GdipDeletePen(line);
     GdipDeleteGraphics(g);
 }
 

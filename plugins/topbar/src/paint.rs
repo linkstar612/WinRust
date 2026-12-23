@@ -119,7 +119,10 @@ pub(super) unsafe fn bolt(dc: HDC, r: RECT) {
 }
 
 pub(super) unsafe fn text(dc: HDC, s: &str, r: RECT, c: u32, flags: u32) {
-    winrust_common::dwrite::draw_text(dc, s, r, c, flags | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+    let flags = flags | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS;
+    if !(soft::on() && soft::draw(dc, s, r, c, flags)) {
+        winrust_common::dwrite::draw_text(dc, s, r, c, flags);
+    }
 }
 
 pub(super) unsafe fn icon_of(h: HWND) -> HICON {
@@ -509,7 +512,8 @@ pub(super) unsafe fn bar_fonts() -> [HFONT; 4] {
     let icon_size = i18n::style::icon_size();
     let pct = match opt(Opt::FontPct) { 0 => 100, p => p as i32 }; // text only (#240)
     // the Oxid dock sizes its text and its symbols from its own height; the other styles: fixed text, symbols by the setting
-    let (kt, kg) = if mac_dock() { mac::side() } else { (1.0, icon_size as f32 / 100.0) };
+    // (the StartAllBack look has one size for them)
+    let (kt, kg) = if mac_dock() { mac::side() } else if sab::on() { (1.0, 1.0) } else { (1.0, icon_size as f32 / 100.0) };
     let key = bar_fonts_key(SCALE.get(), ui_face(), winrust_common::style::icon_face(), icon_size) ^ pct as u64 ^ key_of((kt.to_bits(), kg.to_bits()));
     let [recent, older] = FONTS.get();
     if recent.1 == key {

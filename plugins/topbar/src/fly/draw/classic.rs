@@ -15,6 +15,7 @@ const BACK: i32 = 28; // "Back" under the list
 const FOOT: i32 = 48; // the black strip
 const HEAD: i32 = 42; // above the first result while something is typed
 const HIT: i32 = 28; // from one result to the next
+const MORE: i32 = 32; // "See more results" under them
 const SIDE: (i32, i32) = (263, 431); // a place's highlight
 const SIDE_TOP: i32 = 52;
 const SIDE_H: i32 = 33;
@@ -97,7 +98,7 @@ pub(crate) fn pitch() -> i32 {
 }
 
 pub(crate) fn rows_bottom(h: i32) -> i32 {
-    if typed() { h - FOOT } else { h - FOOT - BACK }
+    if typed() { h - FOOT - MORE } else { h - FOOT - BACK }
 }
 
 pub(crate) fn row(i: usize, sy: i32) -> RECT {
@@ -108,6 +109,11 @@ pub(crate) fn row(i: usize, sy: i32) -> RECT {
 /// "Back" (or "All Programs") under the list.
 fn page_rect(h: i32) -> RECT {
     r(LIST.0, h - FOOT - 24, 253, h - FOOT - 3)
+}
+
+/// "See more results", where that row is while something is typed.
+fn more_rect(h: i32) -> RECT {
+    r(LIST.0, h - FOOT - 28, 253, h - FOOT - 4)
 }
 
 fn search_rect(h: i32) -> RECT {
@@ -149,6 +155,7 @@ pub(in crate::fly) fn hits(w: i32, h: i32) -> Vec<(RECT, Act)> {
     }
     if typed() {
         v.push((clear_rect(h), Act::ClearQuery));
+        v.push((more_rect(h), Act::More));
     } else {
         v.push((page_rect(h), Act::Page));
         v.extend((0..place_count(h)).map(|j| (place_rect(j), Act::Link(j as u8))));
@@ -239,6 +246,18 @@ pub(crate) unsafe fn place_click(hw: HWND, j: usize) {
     }
 }
 
+/// A text as part of an address.
+fn encoded(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+/// "See more results": Windows' own search for what is typed, in a folder window.
+pub(crate) unsafe fn more() {
+    let q = QUERY.with_borrow(|q| q.trim().to_string());
+    close();
+    open(&wide(&format!("search-ms:query={}", encoded(&q))));
+}
+
 /// The arrow of Sign out: the other ways to leave, as a menu beside it.
 pub(crate) unsafe fn power_click(hw: HWND) {
     let (_, h) = size(Kind::Start);
@@ -252,7 +271,24 @@ unsafe fn lit(dc: HDC, rc: RECT) {
     fill(dc, inset(rc, 1), LIT, sc(RAD - 2));
 }
 
-pub(crate) unsafe fn paint(dc: HDC, w: i32, h: i32, [f_txt, f_small, f_glyph, f_gs, f_title]: [HFONT; 5]) {
+/// The place of one line of text or one symbol, `tall` px high, whose top left corner is `at` from that of `rc`.
+fn line(rc: RECT, at: (i32, i32), tall: i32) -> RECT {
+    RECT { left: rc.left + sc(at.0), top: rc.top + sc(at.1), right: rc.right, bottom: rc.top + sc(at.1 + tall) }
+}
+
+/// Windows' own magnifier, 16 px.
+unsafe fn search_icon() -> HICON {
+    use windows_sys::Win32::UI::Shell::{SHGSI_ICON, SHGSI_SMALLICON, SHGetStockIconInfo, SHSTOCKICONINFO, SIID_FIND};
+    thread_local! { static ICON: Cell<Option<HICON>> = const { Cell::new(None) }; }
+    if ICON.get().is_none() {
+        let mut info = SHSTOCKICONINFO { cbSize: size_of::<SHSTOCKICONINFO>() as u32, ..zeroed() };
+        SHGetStockIconInfo(SIID_FIND, SHGSI_ICON | SHGSI_SMALLICON, &mut info);
+        ICON.set(Some(info.hIcon));
+    }
+    ICON.get().unwrap_or(null_mut())
+}
+
+pub(crate) unsafe fn paint(dc: HDC, w: i32, h: i32, [f_txt, f_small, f_glyph, f_arrow, f_title]: [HFONT; 5]) {
     let (over, p) = (OVER.get(), pal());
     let q = QUERY.with_borrow(|q| q.clone());
     let typed = !q.is_empty();
@@ -295,7 +331,8 @@ pub(crate) unsafe fn paint(dc: HDC, w: i32, h: i32, [f_txt, f_small, f_glyph, f_
         if !ic.is_null() {
             crate::mac::draw_icon(dc, ic, x as f32, ((rc.top + rc.bottom - sc(16)) / 2) as f32, sc(16) as f32, 0.0);
         }
-        text(dc, &name, RECT { left: x + sc(if typed { 20 } else { 21 }), right: rc.right - sc(4), ..rc }, p.text, DT_LEFT);
+        let at = if typed { (24, 5) } else if inside { (41, 3) } else { (24, 3) };
+        text(dc, &name, line(RECT { right: rc.right - sc(4), ..rc }, at, 16), p.text, DT_LEFT);
     }
     RestoreDC(dc, saved);
 
@@ -312,7 +349,17 @@ pub(crate) unsafe fn paint(dc: HDC, w: i32, h: i32, [f_txt, f_small, f_glyph, f_
     if typed {
         SelectObject(dc, f_title);
         let title = if all > 0 { t!("Программы", "Programs", ja: "プログラム", pt: "Programas", zh: "程序", tw: "程式") } else { t!("Ничего не найдено", "No items match your search.", ja: "検索条件に一致する項目はありません。", pt: "Nenhum item corresponde à pesquisa.", zh: "没有与搜索条件匹配的项。", tw: "沒有符合搜尋條件的項目。") };
-        text(dc, title, r(12, 14, w - 12, 40), if all > 0 { p.text } else { p.dim }, DT_LEFT);
+        text(dc, title, r(12, 16, w - 12, 36), if all > 0 { i18n::style::rgb(224, 224, 224) } else { p.dim }, DT_LEFT);
+        let rc = more_rect(h);
+        if over == Some(Act::More) {
+            lit(dc, rc);
+        }
+        let ic = search_icon();
+        if !ic.is_null() {
+            crate::mac::draw_icon(dc, ic, (rc.left + sc(4)) as f32, (rc.top + sc(4)) as f32, sc(16) as f32, 0.0);
+        }
+        SelectObject(dc, f_small);
+        text(dc, t!("Показать другие результаты", "See more results", ja: "検索結果の続きを表示", pt: "Ver mais resultados", zh: "查看更多结果", tw: "查看更多結果"), line(rc, (24, 5), 16), p.text, DT_LEFT);
     } else {
         fill(dc, r(16, h - FOOT - BACK, 248, h - FOOT - BACK + 1), p.line, 0);
         let rc = page_rect(h);
@@ -320,11 +367,11 @@ pub(crate) unsafe fn paint(dc: HDC, w: i32, h: i32, [f_txt, f_small, f_glyph, f_
             lit(dc, rc);
         }
         let every = PROGRAMS.get();
-        SelectObject(dc, f_gs);
-        text(dc, if every { "\u{E76B}" } else { "\u{E76C}" }, RECT { left: sc(12), right: sc(30), ..rc }, p.text, DT_CENTER);
+        SelectObject(dc, f_arrow);
+        text(dc, if every { "\u{E76B}" } else { "\u{E76C}" }, line(rc, (7, 4), 13), p.text, DT_LEFT);
         SelectObject(dc, f_small);
         let label = if every { t!("Назад", "Back", ja: "戻る", pt: "Voltar", zh: "后退", tw: "上一頁") } else { t!("Все программы", "All Programs", ja: "すべてのプログラム", pt: "Todos os programas", zh: "所有程序", tw: "所有程式") };
-        text(dc, label, RECT { left: sc(48), ..rc }, p.text, DT_LEFT);
+        text(dc, label, line(rc, (40, 3), 16), p.text, DT_LEFT);
 
         // the places
         for j in 0..place_count(h) {
@@ -333,19 +380,19 @@ pub(crate) unsafe fn paint(dc: HDC, w: i32, h: i32, [f_txt, f_small, f_glyph, f_
                 lit(dc, rc);
             }
             SelectObject(dc, f_glyph);
-            let at = RECT { left: rc.left + sc(3), right: rc.left + sc(27), ..rc };
-            text(dc, PLACES[j].0, at, p.text, DT_CENTER);
+            let at = line(rc, (7, 8), 16);
+            text(dc, PLACES[j].0, at, p.text, DT_LEFT);
             if j == TERMINAL {
                 // a prompt in the empty window
-                let (cx, cy) = ((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+                let (cx, cy) = (at.left + sc(8), at.top + sc(8));
                 chevron(dc, cx - sc(3), cy + sc(2), sc(2), 90.0, p.text);
-                fill(dc, RECT { left: cx, top: cy + sc(4), right: cx + sc(4), bottom: cy + sc(5) }, p.text, 0);
+                fill(dc, RECT { left: cx - sc(1), top: cy + sc(4), right: cx + sc(4), bottom: cy + sc(5) }, p.text, 0);
             }
             SelectObject(dc, f_small);
-            text(dc, &place_name(j), RECT { left: rc.left + sc(32), right: rc.right - sc(20), ..rc }, p.text, DT_LEFT);
+            text(dc, &place_name(j), line(RECT { right: rc.right - sc(20), ..rc }, (32, 9), 16), p.text, DT_LEFT);
             if PLACES[j].2 {
-                SelectObject(dc, f_gs);
-                text(dc, "\u{E76C}", RECT { left: rc.right - sc(20), right: rc.right - sc(2), ..rc }, p.text, DT_CENTER);
+                SelectObject(dc, f_arrow);
+                text(dc, "\u{E76C}", line(rc, (151, 10), 13), p.text, DT_LEFT);
             }
         }
         if place_count(h) > SPLIT {
@@ -360,14 +407,22 @@ pub(crate) unsafe fn paint(dc: HDC, w: i32, h: i32, [f_txt, f_small, f_glyph, f_
     fill(dc, sr, i18n::style::rgb(81, 81, 81), sc(RAD));
     fill(dc, inset(sr, 1), field, sc(RAD - 2));
     let quiet = i18n::style::rgb(144, 144, 144);
-    SelectObject(dc, if typed { f_gs } else { f_glyph });
-    text(dc, if typed { "\u{E711}" } else { "\u{E721}" }, r(14, h - 36, 34, h - 12), if over == Some(Act::ClearQuery) { p.text } else { mix(field, p.text, 0.35) }, DT_CENTER);
+    if typed {
+        let f_cross = CreateFontW(-sc(11), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide("Segoe MDL2 Assets").as_ptr());
+        SelectObject(dc, f_cross);
+        text(dc, "\u{E894}", line(sr, (6, 6), 11), if over == Some(Act::ClearQuery) { p.text } else { quiet }, DT_LEFT);
+        SelectObject(dc, f_small);
+        DeleteObject(f_cross);
+    } else {
+        SelectObject(dc, f_glyph);
+        text(dc, "\u{E721}", line(sr, (4, 4), 16), quiet, DT_LEFT);
+    }
     SelectObject(dc, f_small);
-    let line = RECT { left: sc(if typed { 41 } else { 47 }), right: sr.right - sc(6), ..sr };
-    if !ime::paint(dc, &q, line) {
+    let box_ = RECT { left: sc(40), right: sr.right - sc(6), ..sr };
+    if !ime::paint(dc, &q, box_) {
         let note = NOTE.with_borrow(|n| n.clone()); // "Added to Start": said here, there is no line for it elsewhere
         let hint = t!("Найти программы и файлы", "Search programs and files", ja: "プログラムとファイルの検索", pt: "Pesquisar programas e arquivos", zh: "搜索程序和文件", tw: "搜尋程式及檔案");
-        text(dc, if note.is_empty() { hint } else { &note }, line, quiet, DT_LEFT);
+        text(dc, if note.is_empty() { hint } else { &note }, line(box_, (7, 4), 16), quiet, DT_LEFT);
     }
 
     // Sign out, or the power question's two buttons in its place
@@ -387,18 +442,22 @@ pub(crate) unsafe fn paint(dc: HDC, w: i32, h: i32, [f_txt, f_small, f_glyph, f_
             fill(dc, out, if on_out { strong } else { faint }, sc(RAD));
         }
         SelectObject(dc, f_glyph);
-        text(dc, power_face(5).0, r(265, h - 36, 285, h - 12), p.text, DT_CENTER);
+        text(dc, power_face(5).0, line(out, (6, 4), 16), p.text, DT_LEFT);
         SelectObject(dc, f_small);
-        text(dc, crate::power_verb(5), RECT { left: sc(288), ..out }, p.text, DT_LEFT);
-        SelectObject(dc, f_gs);
-        text(dc, "\u{E76C}", arrow, p.text, DT_CENTER);
+        text(dc, crate::power_verb(5), line(out, (27, 4), 16), p.text, DT_LEFT);
+        SelectObject(dc, f_arrow);
+        text(dc, "\u{E76C}", line(arrow, (4, 5), 13), p.text, DT_LEFT);
     }
 
     if !typed && pins > 0 {
         paint_open_group(dc, w, h, apps.as_slice(), card(), f_small, f_txt, f_title, icon_px(), None);
     }
     drop(apps);
-    disc::show(match over { Some(Act::Link(j)) => Some(j as usize), _ => OPENED.get() });
+    if typed {
+        disc::hide();
+    } else {
+        disc::show(match over { Some(Act::Link(j)) => Some(j as usize), _ => OPENED.get() });
+    }
 }
 
 /// The picture over the panel's top edge: the account's, or the icon of the place under the pointer. A window of its own,
@@ -425,6 +484,13 @@ pub(crate) mod disc {
         let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
         WIN.set(CreateWindowExW(ex, class.as_ptr(), null(), WS_POPUP, 0, 0, sc(PX), sc(PX), panel, null_mut(), null_mut(), null()));
         show(None);
+    }
+
+    /// No picture while results fill the panel.
+    pub(crate) unsafe fn hide() {
+        if !WIN.get().is_null() && SHOWN.replace(None).is_some() {
+            ShowWindow(WIN.get(), SW_HIDE);
+        }
     }
 
     /// Draws the picture anew when it is of something else than before.
@@ -454,8 +520,7 @@ pub(crate) mod disc {
             !ic.is_null()
         });
         if !drawn {
-            crate::mac::draw_ring(dc, s as f32);
-            crate::mac::draw_avatar(dc, 1.0, 1.0, s as f32 - 2.0);
+            crate::mac::draw_account(dc, s as f32);
         }
         place();
     }
@@ -482,7 +547,7 @@ pub(crate) mod disc {
         let win = WIN.get();
         let panel = if win.is_null() { null_mut() } else { GetWindow(win, GW_OWNER) };
         let (dc, _) = FRAME.get();
-        if panel.is_null() || dc.is_null() {
+        if panel.is_null() || dc.is_null() || SHOWN.get().is_none() {
             return;
         }
         let mut pr: RECT = zeroed();
@@ -515,6 +580,9 @@ mod tests {
         assert_eq!(rows_bottom(H), 928);
         assert_eq!(edges(page_rect(H)), (8, 932, 253, 953));
         assert_eq!(edges(search_rect(H)), (12, 968, 249, 992));
+        assert_eq!(edges(more_rect(H)), (8, 928, 253, 952));
+        assert_eq!(edges(line(row(6, 0), (24, 3), 16)), (32, 141, 240, 157)); // its name, on the reference's px
+        assert_eq!(encoded("a b&c"), "a%20b%26c");
     }
 
     #[test]

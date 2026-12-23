@@ -2,12 +2,13 @@
 //! Windows' own popup menus, each row drawn here. A folder is read when its menu opens, an icon when its row is drawn.
 
 use super::*;
-use windows_sys::Win32::Graphics::Gdi::ExcludeClipRect;
+use windows_sys::Win32::Graphics::Gdi::{ExcludeClipRect, GetWindowDC};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT, ODS_SELECTED, ODT_MENU};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DestroyMenu, EndMenu, GetMenuItemInfoW, HMENU, MENUINFO, MENUITEMINFOW, MF_GRAYED, MF_OWNERDRAW, MF_POPUP, MIIM_DATA, MIM_BACKGROUND, MIM_STYLE, MNS_NOCHECK,
+    AppendMenuW, CreatePopupMenu, DestroyMenu, EndMenu, EnumThreadWindows, GetMenuItemInfoW, HMENU, MENUINFO, MENUITEMINFOW, MF_GRAYED, MF_OWNERDRAW, MF_POPUP, MF_SEPARATOR, MIIM_DATA, MIM_BACKGROUND,
+    MIM_STYLE, MN_GETHMENU, MNS_NOCHECK, SM_CXMENUCHECK,
     MSGF_MENU, SetMenuInfo, SetWindowsHookExW, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_NOANIMATION, TPM_RETURNCMD, TPM_TOPALIGN, TrackPopupMenuEx, UnhookWindowsHookEx, WH_MSGFILTER, WM_INITMENUPOPUP,
     WM_LBUTTONDBLCLK, WM_MEASUREITEM, WM_MENUSELECT,
 };
@@ -21,6 +22,7 @@ pub(super) enum Of {
 
 const ROW: i32 = 22;
 const SEP: i32 = 8;
+const PAD: i32 = 1; // over the first and under the last row, next to the 3 px of the menu's own edge
 const MOST: usize = 400; // rows of one folder
 
 #[derive(Default)]
@@ -28,6 +30,8 @@ struct Row {
     label: String,
     path: String,
     glyph: &'static str, // drawn in place of the path's icon
+    tint: u32, // that glyph's color, 0: the text's
+    pad: bool, // no row, the room at the menu's end
     folder: bool,
     menu: bool, // it opens a further menu
     act: Option<Act>,
@@ -39,7 +43,7 @@ thread_local! {
     static UNREAD: RefCell<Vec<(isize, String)>> = const { RefCell::new(Vec::new()) }; // menus whose folder was not read yet
     static AT: Cell<usize> = const { Cell::new(usize::MAX) }; // the row under the pointer
     static TWICE: Cell<Option<usize>> = const { Cell::new(None) }; // the folder row that was double-clicked
-    static FONTS: Cell<[HFONT; 2]> = const { Cell::new([null_mut(); 2]) }; // text, glyphs; null while no menu is open
+    static FONTS: Cell<[HFONT; 3]> = const { Cell::new([null_mut(); 3]) }; // text, glyphs, arrows; null while no menu is open
 }
 
 /// Dark frames for this program's menus (uxtheme's unnamed exports 135 and 136, as in rust-explorer).
@@ -91,7 +95,8 @@ unsafe fn read(dir: &str) -> Vec<Found> {
         if is & SFGAO_HIDDEN.0 != 0 {
             continue;
         }
-        if let (Some(name), Some(path)) = (name(SIGDN_NORMALDISPLAY), name(SIGDN_DESKTOPABSOLUTEPARSING)) {
+        // some pages of the Control Panel are not for this edition of Windows: those have no name, only their address
+        if let (Some(name), Some(path)) = (name(SIGDN_NORMALDISPLAY).filter(|n| !n.starts_with("::{")), name(SIGDN_DESKTOPABSOLUTEPARSING)) {
             // a zip file is a folder to the shell, and a file (a stream) as well
             v.push(Found { name, path, folder: is & SFGAO_FOLDER.0 != 0 && is & SFGAO_STREAM.0 == 0 && is & SFGAO_FILESYSTEM.0 != 0 });
         }
@@ -128,17 +133,22 @@ unsafe fn add(menu: HMENU, row: Row) {
     };
 }
 
-/// A line between two groups of rows.
-unsafe fn add_line(menu: HMENU) {
+/// A line between two groups of rows, or the room at a menu's end. As separators the arrow keys pass over them.
+unsafe fn add_line(menu: HMENU, pad: bool) {
     let k = ROWS.with_borrow_mut(|v| {
-        v.push(Row::default());
+        v.push(Row { pad, ..Row::default() });
         v.len() - 1
     });
-    AppendMenuW(menu, MF_OWNERDRAW | MF_GRAYED, 0, k as *const u16);
+    AppendMenuW(menu, MF_OWNERDRAW | MF_SEPARATOR, 0, k as *const u16);
 }
 
 unsafe fn add_folder(menu: HMENU, dir: &str, deeper: bool) {
-    let found = read(dir);
+    add_line(menu, true);
+    add_found(menu, read(dir), deeper);
+    add_line(menu, true);
+}
+
+unsafe fn add_found(menu: HMENU, found: Vec<Found>, deeper: bool) {
     if found.is_empty() {
         let label = t!("(Пусто)", "(Empty)", ja: "(空)", pt: "(Vazio)", zh: "(空)", tw: "(空的)").to_string();
         let k = ROWS.with_borrow_mut(|v| {
@@ -153,33 +163,37 @@ unsafe fn add_folder(menu: HMENU, dir: &str, deeper: bool) {
     }
 }
 
-/// The pages of Settings StartAllBack lists, by name.
+/// The pages of Settings StartAllBack lists, by name, each in the color Settings gives it.
 unsafe fn add_settings(menu: HMENU) {
+    let rgb = i18n::style::rgb;
     let mut v = vec![
-        ("\u{E776}", t!("Специальные возможности", "Accessibility", ja: "アクセシビリティ", pt: "Acessibilidade", zh: "辅助功能", tw: "協助工具"), "ms-settings:easeofaccess"),
-        ("\u{E77B}", t!("Учетные записи", "Accounts", ja: "アカウント", pt: "Contas", zh: "帐户", tw: "帳戶"), "ms-settings:accounts"),
-        ("\u{E71D}", t!("Приложения", "Apps", ja: "アプリ", pt: "Aplicativos", zh: "应用", tw: "應用程式"), "ms-settings:appsfeatures"),
-        ("\u{E702}", t!("Bluetooth и устройства", "Bluetooth & devices", ja: "Bluetooth とデバイス", pt: "Bluetooth e dispositivos", zh: "蓝牙和其他设备", tw: "藍牙與裝置"), "ms-settings:devices"),
-        ("\u{E701}", t!("Сеть и Интернет", "Network & internet", ja: "ネットワークとインターネット", pt: "Rede e Internet", zh: "网络和 Internet", tw: "網路和網際網路"), "ms-settings:network"),
-        ("\u{E771}", t!("Персонализация", "Personalization", ja: "個人用設定", pt: "Personalização", zh: "个性化", tw: "個人化"), "ms-settings:personalization"),
-        ("\u{EA18}", t!("Конфиденциальность и защита", "Privacy & security", ja: "プライバシーとセキュリティ", pt: "Privacidade e segurança", zh: "隐私和安全性", tw: "隱私權與安全性"), "ms-settings:privacy"),
-        ("\u{E7F8}", t!("Система", "System", ja: "システム", pt: "Sistema", zh: "系统", tw: "系統"), "ms-settings:system"),
-        ("\u{E775}", t!("Время и язык", "Time & language", ja: "時刻と言語", pt: "Hora e idioma", zh: "时间和语言", tw: "時間與語言"), "ms-settings:dateandtime"),
-        ("\u{E895}", t!("Центр обновления Windows", "Windows Update", ja: "Windows Update", pt: "Windows Update", zh: "Windows 更新", tw: "Windows Update"), "ms-settings:windowsupdate"),
+        ("\u{E776}", t!("Специальные возможности", "Accessibility", ja: "アクセシビリティ", pt: "Acessibilidade", zh: "辅助功能", tw: "協助工具"), "ms-settings:easeofaccess", rgb(28, 140, 225)),
+        ("\u{E77B}", t!("Учетные записи", "Accounts", ja: "アカウント", pt: "Contas", zh: "帐户", tw: "帳戶"), "ms-settings:accounts", rgb(36, 192, 168)),
+        ("\u{E71D}", t!("Приложения", "Apps", ja: "アプリ", pt: "Aplicativos", zh: "应用", tw: "應用程式"), "ms-settings:appsfeatures", rgb(150, 165, 180)),
+        ("\u{E702}", t!("Bluetooth и устройства", "Bluetooth & devices", ja: "Bluetooth とデバイス", pt: "Bluetooth e dispositivos", zh: "蓝牙和其他设备", tw: "藍牙與裝置"), "ms-settings:devices", rgb(20, 125, 255)),
+        ("\u{E701}", t!("Сеть и Интернет", "Network & internet", ja: "ネットワークとインターネット", pt: "Rede e Internet", zh: "网络和 Internet", tw: "網路和網際網路"), "ms-settings:network", rgb(55, 195, 245)),
+        ("\u{E771}", t!("Персонализация", "Personalization", ja: "個人用設定", pt: "Personalização", zh: "个性化", tw: "個人化"), "ms-settings:personalization", rgb(238, 140, 44)),
+        ("\u{EA18}", t!("Конфиденциальность и защита", "Privacy & security", ja: "プライバシーとセキュリティ", pt: "Privacidade e segurança", zh: "隐私和安全性", tw: "隱私權與安全性"), "ms-settings:privacy", rgb(196, 199, 210)),
+        ("\u{E7F8}", t!("Система", "System", ja: "システム", pt: "Sistema", zh: "系统", tw: "系統"), "ms-settings:system", rgb(48, 188, 218)),
+        ("\u{E775}", t!("Время и язык", "Time & language", ja: "時刻と言語", pt: "Hora e idioma", zh: "时间和语言", tw: "時間與語言"), "ms-settings:dateandtime", rgb(48, 172, 208)),
+        ("\u{E895}", t!("Центр обновления Windows", "Windows Update", ja: "Windows Update", pt: "Windows Update", zh: "Windows 更新", tw: "Windows Update"), "ms-settings:windowsupdate", rgb(30, 142, 228)),
     ];
     v.sort_by_cached_key(|x| x.1.to_lowercase());
-    for (glyph, label, to) in v {
-        add(menu, Row { label: label.into(), path: to.into(), glyph, ..Row::default() });
+    add_line(menu, true);
+    for (glyph, label, to, tint) in v {
+        add(menu, Row { label: label.into(), path: to.into(), glyph, tint, ..Row::default() });
     }
+    add_line(menu, true);
 }
 
 unsafe fn add_power(menu: HMENU) {
     let switch = t!("Сменить пользователя", "Switch user", ja: "ユーザーの切り替え", pt: "Trocar usuário", zh: "切换用户", tw: "切換使用者").to_string();
+    add_line(menu, true);
     add(menu, Row { label: switch, glyph: "\u{E748}", ..Row::default() });
-    add_line(menu);
+    add_line(menu, false);
     // lock acts at once, the others ask in Start's strip first
     for p in [0u8, 3, 2, 1, 4] {
-        if power_order().contains(&p) {
+        if power_order().contains(&p) && (p != 1 || winrust_common::power::can_sleep()) {
             add(menu, Row { label: crate::power_verb(p).into(), glyph: power_face(p).0, act: Some(if p == 0 { Act::PowerGo(0) } else { Act::Power(p) }), ..Row::default() });
         }
     }
@@ -193,7 +207,7 @@ pub(super) unsafe fn run(hw: HWND, rc: RECT, of: Of) {
     dark();
     let (face, gface) = (wide(ui_face()), wide(winrust_common::style::icon_face()));
     let font = |f: &[u16], px: i32| CreateFontW(-sc(px), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, f.as_ptr());
-    FONTS.set([font(&face, 12), font(&gface, 16)]);
+    FONTS.set([font(&face, 12), font(&gface, 16), font(&gface, 13)]);
     AT.set(usize::MAX);
     TWICE.set(None);
     let menu = CreatePopupMenu();
@@ -204,14 +218,14 @@ pub(super) unsafe fn run(hw: HWND, rc: RECT, of: Of) {
         Of::Settings => add_settings(menu),
         Of::Power => add_power(menu),
     }
-    // it covers the last px of the row, and its first row is level with it
-    let mut at = POINT { x: rc.right - 1, y: if up { rc.bottom } else { rc.top - 1 } };
+    // it covers the last px of the row; its first row is level with it, or its last one with the button's
+    let mut at = POINT { x: rc.right - 1, y: if up { rc.bottom + 1 } else { rc.top - 1 } };
     ClientToScreen(hw, &mut at);
     let hook = SetWindowsHookExW(WH_MSGFILTER, Some(filter), null_mut(), GetCurrentThreadId());
     let id = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NOANIMATION | TPM_LEFTALIGN | if up { TPM_BOTTOMALIGN } else { TPM_TOPALIGN }, at.x, at.y, hw, null());
     UnhookWindowsHookEx(hook);
     DestroyMenu(menu); // the further ones with it
-    for f in FONTS.replace([null_mut(); 2]) {
+    for f in FONTS.replace([null_mut(); 3]) {
         DeleteObject(f);
     }
     UNREAD.with_borrow_mut(Vec::clear);
@@ -292,13 +306,14 @@ pub(super) unsafe fn message(msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT
             if m.CtlType != ODT_MENU {
                 return None;
             }
-            let label = ROWS.with_borrow(|v| v.get(m.itemData).map(|r| r.label.clone())).unwrap_or_default();
+            let (label, pad) = ROWS.with_borrow(|v| v.get(m.itemData).map(|r| (r.label.clone(), r.pad))).unwrap_or_default();
             let dc = GetDC(null_mut());
             let old = SelectObject(dc, FONTS.get()[0]);
-            let w = winrust_common::dwrite::measure_text(dc, &label, 0, DT_SINGLELINE | DT_NOPREFIX).0;
+            let w = crate::soft::measure(dc, &label, 0, DT_SINGLELINE | DT_NOPREFIX).0;
             SelectObject(dc, old);
             ReleaseDC(null_mut(), dc);
-            (m.itemWidth, m.itemHeight) = ((w.min(sc(320)) + sc(52)) as u32, sc(if label.is_empty() { SEP } else { ROW }) as u32);
+            let extra = GetSystemMetrics(SM_CXMENUCHECK) - 1; // Windows adds this to a row that draws itself
+            (m.itemWidth, m.itemHeight) = ((w.min(sc(320)) + sc(51) - extra) as u32, sc(if pad { PAD } else if label.is_empty() { SEP } else { ROW }) as u32);
             Some(1)
         }
         WM_DRAWITEM if lp != 0 => {
@@ -313,14 +328,70 @@ pub(super) unsafe fn message(msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT
     }
 }
 
+/// The window that shows `menu`.
+unsafe fn window_of(menu: HMENU) -> HWND {
+    unsafe extern "system" fn look(h: HWND, lp: LPARAM) -> windows_sys::core::BOOL {
+        let find = &mut *(lp as *mut (HMENU, HWND));
+        let mut class = [0u16; 16];
+        let n = GetClassNameW(h, class.as_mut_ptr(), 16).max(0) as usize;
+        if String::from_utf16_lossy(&class[..n]) == "#32768" && SendMessageW(h, MN_GETHMENU, 0, 0) == find.0 as isize {
+            find.1 = h;
+            return 0;
+        }
+        1
+    }
+    let mut find: (HMENU, HWND) = (menu, null_mut());
+    EnumThreadWindows(GetCurrentThreadId(), Some(look), &mut find as *mut _ as LPARAM);
+    find.1
+}
+
+/// The menu's edge, 3 px Windows draws itself around the rows: black, with a dark line along it that has round corners.
+unsafe fn edge(menu: HMENU) {
+    let win = window_of(menu);
+    if win.is_null() {
+        return;
+    }
+    let (mut all, mut rows, mut at): (RECT, RECT, POINT) = (zeroed(), zeroed(), zeroed());
+    GetWindowRect(win, &mut all);
+    GetClientRect(win, &mut rows);
+    ClientToScreen(win, &mut at);
+    let (x, y, w, h) = (at.x - all.left, at.y - all.top, all.right - all.left, all.bottom - all.top);
+    let dc = GetWindowDC(win);
+    ExcludeClipRect(dc, x, y, x + rows.right, y + rows.bottom);
+    let whole = RECT { left: 0, top: 0, right: w, bottom: h };
+    fill(dc, whole, pal().bg, 0);
+    fill(dc, whole, i18n::style::rgb(37, 37, 37), sc(8));
+    fill(dc, RECT { left: 1, top: 1, right: w - 1, bottom: h - 1 }, pal().bg, sc(6));
+    ReleaseDC(win, dc);
+}
+
+/// A row, put together off the screen: its text is mixed with what is under it.
 unsafe fn draw(d: &DRAWITEMSTRUCT) {
-    let (dc, rc, p, [f_txt, f_glyph]) = (d.hDC, d.rcItem, pal(), FONTS.get());
+    let (at, w, h) = (d.rcItem, d.rcItem.right - d.rcItem.left, d.rcItem.bottom - d.rcItem.top);
+    let (bmp, _) = crate::mac::dib(d.hDC, w, h);
+    let dc = CreateCompatibleDC(d.hDC);
+    let was = SelectObject(dc, bmp);
+    draw_row(dc, RECT { left: 0, top: 0, right: w, bottom: h }, d);
+    BitBlt(d.hDC, at.left, at.top, w, h, dc, 0, 0, SRCCOPY);
+    SelectObject(dc, was);
+    DeleteDC(dc);
+    DeleteObject(bmp);
+    ExcludeClipRect(d.hDC, at.left, at.top, at.right, at.bottom); // Windows would draw its own arrow over ours
+    if ROWS.with_borrow(|rows| rows.get(d.itemData).is_some_and(|r| r.pad)) {
+        edge(d.hwndItem as HMENU); // after Windows drew it
+    }
+}
+
+unsafe fn draw_row(dc: HDC, rc: RECT, d: &DRAWITEMSTRUCT) {
+    let (p, [f_txt, f_glyph, f_arrow]) = (pal(), FONTS.get());
     fill(dc, rc, p.bg, 0);
     ROWS.with_borrow(|rows| {
         let Some(row) = rows.get(d.itemData) else { return };
         if row.label.is_empty() {
-            let y = (rc.top + rc.bottom) / 2;
-            fill(dc, RECT { left: rc.left + sc(8), top: y, right: rc.right - sc(8), bottom: y + 1 }, p.line, 0);
+            if !row.pad {
+                let y = (rc.top + rc.bottom) / 2;
+                fill(dc, RECT { left: rc.left + sc(1), top: y, right: rc.right - sc(1), bottom: y + 1 }, i18n::style::rgb(20, 20, 20), 0);
+            }
             return;
         }
         let dead = row.path.is_empty() && row.glyph.is_empty();
@@ -331,9 +402,9 @@ unsafe fn draw(d: &DRAWITEMSTRUCT) {
         let old = SelectObject(dc, f_glyph);
         let box_ = RECT { left: rc.left + sc(3), right: rc.left + sc(21), ..rc };
         if !row.glyph.is_empty() {
-            text(dc, row.glyph, box_, p.text, DT_CENTER);
+            text(dc, row.glyph, box_, if row.tint != 0 { row.tint } else { p.text }, DT_CENTER);
         } else if !row.path.is_empty() {
-            let ic = row.icon.get().unwrap_or_else(|| crate::item_icon(&row.path, sc(16)) as isize);
+            let ic = row.icon.get().unwrap_or_else(|| icon_of(&row.path));
             row.icon.set(Some(ic));
             if ic != 0 {
                 crate::mac::draw_icon(dc, ic as HICON, (rc.left + sc(4)) as f32, ((rc.top + rc.bottom - sc(16)) / 2) as f32, sc(16) as f32, 0.0);
@@ -342,11 +413,29 @@ unsafe fn draw(d: &DRAWITEMSTRUCT) {
         SelectObject(dc, f_txt);
         text(dc, &row.label, RECT { left: rc.left + sc(25), right: rc.right - sc(20), ..rc }, if dead { p.dim } else { p.text }, DT_LEFT);
         if row.menu {
-            chevron(dc, rc.right - sc(12), (rc.top + rc.bottom) / 2, sc(4), 90.0, p.text);
+            SelectObject(dc, f_arrow);
+            text(dc, "\u{E76C}", RECT { left: rc.right - sc(16), top: rc.top + sc(4), right: rc.right - sc(1), bottom: rc.top + sc(17) }, p.text, DT_LEFT);
         }
         SelectObject(dc, old);
     });
-    ExcludeClipRect(dc, rc.left, rc.top, rc.right, rc.bottom); // Windows would draw its own arrow over ours
+}
+
+/// The small icon of a path or a shell address: its picture, or for a page without one (Fonts) what the shell's icon list has.
+unsafe fn icon_of(path: &str) -> isize {
+    use windows::Win32::UI::Shell::{ILFree, SHParseDisplayName};
+    use windows_sys::Win32::UI::Shell::{SHFILEINFOW, SHGFI_ICON, SHGFI_PIDL, SHGFI_SMALLICON, SHGetFileInfoW};
+    let ic = crate::item_icon(path, sc(16));
+    if !ic.is_null() {
+        return ic as isize;
+    }
+    let mut id = null_mut();
+    if SHParseDisplayName(windows::core::PCWSTR(wide(path).as_ptr()), None, &mut id, 0, None).is_err() || id.is_null() {
+        return 0;
+    }
+    let mut info: SHFILEINFOW = zeroed();
+    SHGetFileInfoW(id as *const u16, 0, &mut info, size_of::<SHFILEINFOW>() as u32, SHGFI_PIDL | SHGFI_ICON | SHGFI_SMALLICON);
+    ILFree(Some(id as *const _));
+    info.hIcon as isize
 }
 
 #[cfg(test)]
