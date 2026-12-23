@@ -21,14 +21,7 @@ Measure-Folders 'stock' $script:shellNames { param($d) Start-Process explorer.ex
 'REFERENCE-EXIT 0'; exit 0
 }
 
-$setup = "$env:RUNNER_TEMP\sab-setup.exe"
-Invoke-WebRequest 'https://startisback.sfo3.cdn.digitaloceanspaces.com/StartAllBack_3.9.30_setup.exe' -OutFile $setup
-$h = (Get-FileHash $setup -Algorithm SHA256).Hash
-if ($h -ne 'DB8D24EA0BF06B471A03A05E453BDDF08DE9CAA77410EEC72808D84C61311E48') { throw "StartAllBack setup has another hash: $h" }
-$p = Start-Process $setup -ArgumentList '/allusers', '/silent' -PassThru; $p.WaitForExit(120000) | Out-Null
-"StartAllBack setup exit $($p.ExitCode)"
-Set-Values 'HKCU:\Software\StartIsBack' $s.dwords
-foreach ($p in $s.strings.PSObject.Properties) { New-ItemProperty 'HKCU:\Software\StartIsBack' -Name $p.Name -Value $p.Value -PropertyType String -Force | Out-Null }
+Add-StartAllBack
 Restart-Explorer
 $top = 28 # the Start panel's first pixel row on a 1080 px screen; its left edge is at x 8
 function Open-Start { if (-not [Desk]::Up('DV2ControlHost')) { [void][Desk]::TimeStart('DV2ControlHost', 200) }; Start-Sleep -Milliseconds 600 }
@@ -51,7 +44,7 @@ if ($Phase -eq 'details') {
   Close-Start; Open-Start; [Desk]::Wheel(100, 572, -60); Start-Sleep -Milliseconds 400; Shot 'd-nest' 100 594 -click; Shot 'd-nest-first' 100 616 -click
   Close-Start; Open-Start; Shot 'd-nest-again' 100 594 -click; Shot 'd-nest-second' 100 638 -click
   Close-Start; Open-Start; Shot 'd-two' 100 572 -click; Shot 'd-two-open' 100 638 -click; Shot 'd-two-closed' 100 572 -click
-  Close-Start; Open-Start; Shot 'd-top' 100 572
+  Close-Start; Open-Start; Shot 'd-top' 100 572; foreach ($k in 1..3) { [Desk]::Wheel(100, 572, 1); Shot "d-wheel-$k" 100 572 }; [Desk]::Wheel(100, 572, -60)
   "-- Windows' own Start menu folders: name on disk, attributes, what is in them"
   foreach ($r in "$env:ProgramData\Microsoft\Windows\Start Menu\Programs", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs") {
     Get-ChildItem $r -Force | Where-Object { $_.Name -match '^(Acc|Adm|Sys|Win|Star|Main)' } | ForEach-Object { "$($_.FullName.Substring($r.Length - 20)) [$($_.Attributes)] $(if ($_.PSIsContainer) { (Get-ChildItem $_.FullName -Recurse -Force | ForEach-Object { $_.FullName.Substring($_.FullName.IndexOf('Programs') + 9) }) -join ' | ' })" }
@@ -71,8 +64,8 @@ if ($Phase -eq 'details') {
   Shot 'd-start-hover' 28 1060
   $x = 1800; foreach ($k in 1..5) { Shot "d-tray-hover-$k" ($x - 32 * ($k - 1)) 1060 }
   Shot 'd-clock-hover' 1845 1060; Shot 'd-bell-hover' 1897 1060; Shot 'd-desk-hover' 1917 1060
-  # where the list stands when Start is opened again, at once and a minute later
-  Open-Start; [Desk]::Wheel(100, 572, 5); Shot 'd-scroll' 100 572; Close-Start; Open-Start; Shot 'd-scroll-again' 100 572; Close-Start; Start-Sleep -Seconds 60; Open-Start; Shot 'd-scroll-later' 100 572; Close-Start
+  # where the list stands when Start is opened again (a minute later it is the same)
+  Open-Start; [Desk]::Wheel(100, 572, 5); Shot 'd-scroll' 100 572; Close-Start; Open-Start; Shot 'd-scroll-again' 100 572; Close-Start
   'REFERENCE-EXIT 0'; exit 0
 }
 Save-Picture 'b-sab-desktop'

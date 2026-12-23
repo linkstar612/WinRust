@@ -40,18 +40,22 @@ function Set-Recording([string]$exe, [bool]$on) {
 }
 function Save-Inputs {
   $pad = [Desk]::All() | Where-Object { $_.Class -eq 'Notepad' -and $_.Visible } | Select-Object -First 1
-  [Desk]::Click($pad.R.L + 300, $pad.R.T + 10, $false); Start-Sleep -Milliseconds 800
-  foreach ($c in @('en', '00000409', 0, 0), @('ja-a', '00000411', 0, 0), @('ja-hiragana', '00000411', 1, 0x19), @('ja-katakana', '00000411', 1, 0x1B), @('ja-half', '00000411', 1, 0x13), @('ja-wide', '00000411', 1, 0x18)) {
-    [Input]::Switch($pad.H, $c[1]); Start-Sleep -Milliseconds 1500
-    $m = if ($c[0] -eq 'en') { '' } else { [Input]::Mode($pad.H, $c[2], $c[3]) }; Start-Sleep -Milliseconds 1500
-    "input $($c[0]): layout $([Input]::Now($pad.H)) $m; in front: $([Input]::GetForegroundWindow() -eq $pad.H)"; Save-Picture "i-$($c[0])"
+  [Desk]::Click($pad.R.L + 60, $pad.R.T + 10, $false); Start-Sleep -Milliseconds 800 # Paint covers the rest of its title
+  $mode = { [Input]::Mode($pad.H, -1, 0) }
+  foreach ($c in @('en', '00000409'), @('ja-a', '00000411')) {
+    [Input]::Switch($pad.H, $c[1]); Start-Sleep -Milliseconds 2500
+    "input $($c[0]): layout $([Input]::Now($pad.H)), $(& $mode); in front: $([Input]::GetForegroundWindow() -eq $pad.H)"; Save-Picture "i-$($c[0])"
+  }
+  # the way a person changes the mode, by the Japanese keyboard's keys: on or off, katakana, hiragana, letters. Then "ka", to see what comes of it
+  foreach ($k in @('on', 0x19), @('katakana', 0xF1), @('hiragana', 0xF2), @('letters', 0xF0), @('off', 0x19)) {
+    [Desk]::Key($k[1]); Start-Sleep -Milliseconds 1200; "key $($k[0]): $(& $mode)"; Save-Picture "i-key-$($k[0])"
+    [Desk]::Key(0x4B); Start-Sleep -Milliseconds 60; [Desk]::Key(0x41); Start-Sleep -Milliseconds 700; Save-Picture "i-typed-$($k[0])"; [Desk]::Key(0x0D); Start-Sleep -Milliseconds 300
   }
   # right to left: quick settings, the method, its mode, the microphone, the network, the volume
-  $mode = { [Input]::Mode($pad.H, -1, 0) }
-  [void][Input]::Mode($pad.H, 0, 0); "mode before a click: $(& $mode)"; [Desk]::Click(1729, 1060, $false); Start-Sleep -Milliseconds 1500; "after it: $(& $mode)"; Save-Picture 'i-click'
+  "mode before a click: $(& $mode)"; [Desk]::Click(1729, 1060, $false); Start-Sleep -Milliseconds 1500; "after it: $(& $mode)"; Save-Picture 'i-click'
   [Desk]::Click(1729, 1060, $false); Start-Sleep -Milliseconds 1500; "after another: $(& $mode)"
   foreach ($k in @('mode', 1729), @('method', 1761)) { [void][Desk]::SetCursorPos($k[1], 1060); Start-Sleep -Milliseconds 60; [void][Desk]::SetCursorPos($k[1] + 1, 1060); Start-Sleep -Milliseconds 1200; Save-Picture "i-tip-$($k[0])" }
-  $exe = (Get-Process -Id $pad.Pid).Path; Set-Recording $exe $true; Start-Sleep -Milliseconds 1500; Save-Picture 'i-mic'
+  $exe = (Get-Process -Id $pad.Pid).Path; Set-Recording $exe $true; Start-Sleep -Milliseconds 6500; Save-Picture 'i-mic'
   [void][Desk]::SetCursorPos(1697, 1060); Start-Sleep -Milliseconds 60; [void][Desk]::SetCursorPos(1698, 1060); Start-Sleep -Milliseconds 1200; Save-Picture 'i-tip-mic'
   [void][Desk]::SetCursorPos(900, 500); Set-Recording $exe $false; Start-Sleep -Milliseconds 1500; Save-Picture 'i-mic-off'
 }

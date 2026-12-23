@@ -83,6 +83,29 @@ public static class Desk {
       return -1;
     } finally { ReleaseDC(IntPtr.Zero, dc); }
   }
+  [StructLayout(LayoutKind.Sequential)] struct BMI { public int size, w, h; public short planes, bits; public int comp, img, xp, yp, used, imp; }
+  [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+  [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+  [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+  [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+  [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref BMI b, uint u, out IntPtr bits, IntPtr s, uint o);
+  [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr d, int x, int y, int w, int h, IntPtr s, int sx, int sy, uint op);
+  [DllImport("msvcrt.dll", CallingConvention = CallingConvention.Cdecl)] static extern int memcmp(IntPtr a, IntPtr b, UIntPtr n);
+  // Clicks at (x, y) and watches the screen above the bar for `watch` ms: the ms until it changed for the first and for the last time.
+  public static double[] WatchClick(int x, int y, int watch) {
+    int w = GetSystemMetrics(0), h = GetSystemMetrics(1) - 40; var bi = new BMI { size = 40, w = w, h = -h, planes = 1, bits = 32 };
+    var screen = GetDC(IntPtr.Zero); var dc = new[] { CreateCompatibleDC(screen), CreateCompatibleDC(screen) }; var bits = new IntPtr[2]; var bmp = new IntPtr[2]; var old = new IntPtr[2];
+    for (int i = 0; i < 2; i++) { bmp[i] = CreateDIBSection(dc[i], ref bi, 0, out bits[i], IntPtr.Zero, 0); old[i] = SelectObject(dc[i], bmp[i]); }
+    SetCursorPos(x, y); System.Threading.Thread.Sleep(500); BitBlt(dc[0], 0, 0, w, h, screen, 0, 0, 0xCC0020);
+    double first = -1, last = -1; int k = 1; var sw = Stopwatch.StartNew(); mouse_event(2u, 0, 0, 0, UIntPtr.Zero); mouse_event(4u, 0, 0, 0, UIntPtr.Zero);
+    while (sw.ElapsedMilliseconds < watch) {
+      BitBlt(dc[k], 0, 0, w, h, screen, 0, 0, 0xCC0020); var t = sw.Elapsed.TotalMilliseconds;
+      if (memcmp(bits[0], bits[1], (UIntPtr)(uint)(w * h * 4)) != 0) { if (first < 0) first = t; last = t; }
+      k = 1 - k;
+    }
+    for (int i = 0; i < 2; i++) { SelectObject(dc[i], old[i]); DeleteObject(bmp[i]); DeleteDC(dc[i]); } ReleaseDC(IntPtr.Zero, screen);
+    return new[] { first, last };
+  }
   public static double TimeStart(string cls, int minH, int x = -1, int y = 0) {
     if (x >= 0) { SetCursorPos(x, y); System.Threading.Thread.Sleep(150); }
     var sw = Stopwatch.StartNew(); // Click() waits 60 ms by itself, that is no part of what is timed here
@@ -155,6 +178,9 @@ function Weigh-Shell([string]$label, [string[]]$names, [scriptblock]$open, [scri
   }
   $say = { param($v) $s = @($v | Sort-Object); "median $([math]::Round($s[[int][math]::Floor($s.Count / 2)], 1)) ($(($v | ForEach-Object { [math]::Round($_, 1) }) -join ', '))" }
   $ms = foreach ($i in 1..15) { & $start }; "busy stretch: $opened of 20 folder windows"; "Start by a click, ms until its window is there: $(& $say $ms)"
+  # a folder window by a click on the bar's File Explorer button: until something shows, and until nothing moves any more
+  $seen = foreach ($i in 1..10) { , [Desk]::WatchClick(87, 1060, 2500); [Desk]::All() | Where-Object { $_.Visible -and $_.Class -in 'CabinetWClass', 'RustExplorer' } | ForEach-Object { [Desk]::Close($_.H) }; Start-Sleep -Milliseconds 700 }
+  "a folder window by a click, ms until something shows: $(& $say @($seen | ForEach-Object { $_[0] }))"; "ms until it is complete: $(& $say @($seen | ForEach-Object { $_[1] }))"
   $ms = foreach ($i in 1..15) { & $start $true }; "Start by a click, ms until it is on screen: $(& $say $ms)"
   Start-Sleep -Seconds 20; Measure-Shell "$label-busy" $names 30
 }

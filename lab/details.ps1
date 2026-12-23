@@ -8,7 +8,7 @@ Close-Fly; Open-Start; [Desk]::Wheel(100, 572, 40); Shot 'd-list-end' 100 572; C
 Close-Fly; Open-Start; [Desk]::Wheel(100, 572, -60); Start-Sleep -Milliseconds 400; Shot 'd-nest' 100 594 -click; Shot 'd-nest-first' 100 616 -click
 Close-Fly; Open-Start; Shot 'd-nest-again' 100 594 -click; Shot 'd-nest-second' 100 638 -click
 Close-Fly; Open-Start; Shot 'd-two' 100 572 -click; Shot 'd-two-open' 100 638 -click; Shot 'd-two-closed' 100 572 -click
-Close-Fly; Open-Start; Shot 'd-top' 100 572; Close-Fly
+Close-Fly; Open-Start; Shot 'd-top' 100 572; foreach ($k in 1..3) { [Desk]::Wheel(100, 572, 1); Shot "d-wheel-$k" 100 572 }; [Desk]::Wheel(100, 572, -60); Close-Fly
 Close-Fly; Open-Start; Shot 'd-docs' 360 ($top + 87 + 16) -click -wait 1500; Show-Windows 'documents menu' $null
 [Desk]::Key(0x1B); Close-Fly; Open-Start; Shot 'd-user' 360 ($top + 52 + 16) -click -wait 1500
 [Desk]::Key(0x1B); Close-Fly; Open-Start; Shot 'd-cpl' 360 ($top + 265 + 16) -click -wait 2000

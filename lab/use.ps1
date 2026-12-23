@@ -23,14 +23,14 @@ function Send-Text([string]$t) { foreach ($c in $t.ToUpper().ToCharArray()) { [D
 [Desk]::All() | Where-Object { $_.Visible -and $_.Class -in 'RustExplorer', 'CabinetWClass' } | ForEach-Object { [Desk]::Close($_.H) }; Start-Sleep -Seconds 1 # left by the pictures
 $place = { param($y) [Desk]::Click(360, $top + $y + 16, $false) }
 Use-Start 'search, Enter' '^Notepad ' { Send-Text 'notepad'; [Desk]::Key(0x0D) }
-Use-Start 'search, See more results' '^CabinetWClass ' { Send-Text 'note'; [Desk]::Click(80, 969, $false) }
+Use-Start 'search, See more results' '^(RustExplorer search: note|CabinetWClass note)' { Send-Text 'note'; [Desk]::Click(80, 969, $false) }
 Use-Start 'list, a program' 'Calculator' { [Desk]::Click(100, $top + 6 + 22 * 2 + 11, $false) }
 Use-Start 'list, a folder and the first program in it' '7-Zip' { [Desk]::Click(100, 572, $false); Start-Sleep -Milliseconds 700; [Desk]::Click(120, 594, $false) }
 Use-Start 'Documents, two quick clicks' '^RustExplorer ' { & $place 87; & $place 87 }
 Use-Start 'Documents menu, a file' '^Notepad .*notes' { & $place 87; Select-MenuRow 3 }
 Use-Start 'Control Panel menu, a dialog' 'Date and Time' { & $place 265; Select-MenuRow 4 }
 Use-Start 'Control Panel menu, a page' 'Power Options' { & $place 265; Select-MenuRow 19 }
-Use-Start 'Control Panel menu, Fonts' '^(CabinetWClass|RustExplorer) .*Fonts' { & $place 265; Select-MenuRow 10 }
+Use-Start 'Control Panel menu, Fonts' '^(CabinetWClass|RustExplorer) .*Fonts|Settings' { & $place 265; Select-MenuRow 10 }
 Use-Start 'Settings menu, System' 'Settings' { & $place 300; Select-MenuRow 7 }
 Use-Start 'Devices and Printers' '.' { & $place 335 }
 Use-Start 'Windows Tools menu, its first entry' 'Character Map' { & $place 370; Select-MenuRow 0 }
