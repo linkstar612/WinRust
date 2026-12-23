@@ -449,9 +449,10 @@ unsafe fn track(hw: HWND, at: POINT, up: bool, look: &'static Look, fill: impl F
 }
 
 /// A search in Explorer's window. Its address needs a place to search in: without one Explorer shows Documents when it is not the shell.
+/// And without the quotes it takes the place for an address of its own: "We can't open this 'location' link".
 pub(super) unsafe fn open_search(q: &str) {
     let at = std::env::var("USERPROFILE").unwrap_or_default();
-    let _ = Command::new(i18n::launch::system_program("explorer.exe")).arg(format!("search-ms:query={}&crumb=location:{at}&", encoded(q))).spawn();
+    let _ = Command::new(i18n::launch::system_program("explorer.exe")).raw_arg(format!("\"search-ms:query={}&crumb=location:{at}&\"", encoded(q))).spawn();
 }
 
 /// A text as part of an address.
