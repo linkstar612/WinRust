@@ -258,7 +258,9 @@ fn encoded(s: &str) -> String {
 pub(crate) unsafe fn more() {
     let q = QUERY.with_borrow(|q| q.trim().to_string());
     close();
-    open(&wide(&format!("search-ms:query={}", encoded(&q))));
+    // Explorer by name: where another file manager is registered for folders, the address alone opens that one, without results
+    let explorer = winrust_common::launch::system_program("explorer.exe");
+    let _ = Command::new(explorer).raw_arg(format!("\"search-ms:query={}\"", encoded(&q))).spawn();
 }
 
 /// The arrow of Sign out: the other ways to leave, as a menu beside it.
