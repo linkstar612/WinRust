@@ -4,10 +4,11 @@
 name: lab
 on:
   push:
-    branches: [startallback, lab-ref]
+    branches: [startallback, 'lab-*']
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: lab-${{ github.ref }}
   cancel-in-progress: true
@@ -30,6 +31,26 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'ref-${{ matrix.phase }}', path: '${{ runner.temp }}/lab', retention-days: 2 }
+  stockshell: # unchanged WinRust, from the first run of this bench
+    if: contains(github.event.head_commit.message, '[stockshell]')
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        style: [win11-dark, win7]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Picture and weigh
+        shell: powershell
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          $env:LAB_OUT = "$env:RUNNER_TEMP\lab"
+          gh run download 51210125917 -R $env:GITHUB_REPOSITORY -n exes -D exes
+          powershell -NoProfile -ExecutionPolicy Bypass -File lab\winrust.ps1 -Exes exes -Style ${{ matrix.style }} -Search
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'stockshell-${{ matrix.style }}', path: '${{ runner.temp }}/lab', retention-days: 2 }
   build:
     if: github.ref == 'refs/heads/startallback'
     runs-on: windows-2025

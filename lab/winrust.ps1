@@ -1,0 +1,39 @@
+# WinRust as the shell on a throwaway machine: Explorer goes, rs-shell.exe takes over. Pictures and weights go to LAB_OUT.
+# -Exes: the folder with topbar, reshell, rust-explorer, rs-shell, rs and rs-launcher. -Style: a name out of style.rs.
+param([Parameter(Mandatory)][string]$Exes, [string]$Style = 'startallback', [string]$Label = "winrust-$Style", [switch]$Search)
+. "$PSScriptRoot\desk.ps1"
+[Desk]::Resize(1920, 1080); Start-Sleep -Seconds 2
+. "$PSScriptRoot\look.ps1"
+$home2 = 'C:\WinRustLab'; New-Item -ItemType Directory -Force $home2 | Out-Null; Copy-Item "$Exes\*.exe" $home2 -Force
+New-Item -ItemType Directory -Force "$env:ProgramData\WinRust" | Out-Null
+Set-Content "$env:ProgramData\WinRust\style.txt" $Style -NoNewline
+New-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name AutoRestartShell -Value 0 -PropertyType DWord -Force | Out-Null
+Start-Process notepad.exe; Start-Process mspaint.exe -ErrorAction SilentlyContinue; Start-Sleep -Seconds 3
+$gone = 'explorer', 'StartMenuExperienceHost', 'SearchHost', 'ShellExperienceHost', 'ShellHost'
+Stop-Process -Name $gone -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1; Stop-Process -Name $gone -Force -ErrorAction SilentlyContinue
+$had = (Get-Process).Id
+Start-Process "$home2\rs-shell.exe" -WorkingDirectory $home2
+"bar up: $(Wait-Until { [Desk]::Up('topbar') } 40)"
+Start-Sleep -Seconds 12
+Save-Picture "$Label-desktop"
+"-- started since"; Get-Process | Where-Object { $had -notcontains $_.Id } | Format-Table ProcessName, Id, @{ n = 'commitMB'; e = { [math]::Round($_.PrivateMemorySize64 / 1MB, 1) } }, Path -AutoSize | Out-String -Width 200 | Write-Host
+Show-Windows $Label (Get-Process topbar, reshell, rust-explorer, rs-shell -ErrorAction SilentlyContinue).Id
+$names = @('rs-shell.exe', 'topbar.exe', 'reshell.exe', 'rust-explorer.exe', 'ShellAppRuntime.exe') + $script:shellNames
+Measure-Shell $Label $names
+function Close-Fly { foreach ($i in 1..4) { if (-not [Desk]::Up('topbar_fly')) { return }; [Desk]::Key(0x1B); [void](Wait-Until { -not [Desk]::Up('topbar_fly') } 1) } }
+$t = foreach ($i in 1..8) { $ms = [Desk]::TimeStart('topbar_fly', 200); Start-Sleep -Milliseconds 900; if ($i -eq 2) { Save-Picture "$Label-start" }; Close-Fly; Start-Sleep -Milliseconds 400; [math]::Round($ms, 1) }
+"Start opens in ms: $($t -join ', ')"
+[void][Desk]::TimeStart('topbar_fly', 200); Start-Sleep -Milliseconds 700
+foreach ($c in 'NOTE'.ToCharArray()) { [Desk]::Key([byte][char]$c); Start-Sleep -Milliseconds 120 }
+Start-Sleep -Seconds 2; Save-Picture "$Label-search"; Close-Fly; Close-Fly
+Measure-Shell "$Label-used" $names # after Start was opened: its icons are loaded now
+if ($Style -eq 'startallback') { . "$PSScriptRoot\details.ps1" }
+if ($Search) {
+  Start-Process "$home2\rs.exe" -ArgumentList '-d', 'C', '--serve' -WindowStyle Hidden
+  Start-Process "$home2\rs-launcher.exe" -WorkingDirectory $home2
+  Start-Sleep -Seconds 45
+  Measure-Shell 'winrust-search' @('rs.exe', 'rs-launcher.exe')
+  "files on C: (MFT records) $((& fsutil fsinfo ntfsinfo C: | Select-String 'Mft Valid Data Length'))"
+}
+Get-Content "$env:LOCALAPPDATA\rs-shell\log.txt" -Tail 30 -ErrorAction SilentlyContinue
+'WINRUST-EXIT 0'

@@ -7,18 +7,7 @@ param([ValidateSet('stock', 'sab', 'details')][string]$Phase = 'sab')
 "session: $((Get-Process -Id $PID).SessionId), user $env:USERNAME, os $([Environment]::OSVersion.Version)"
 Get-Process | Where-Object { $_.ProcessName -match 'explorer|StartMenu|Search|Shell|TextInput|sihost|dwm' } | Format-Table ProcessName, Id, SessionId -AutoSize | Out-String | Write-Host
 if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe; [void](Wait-Until { [Desk]::Up('Shell_TrayWnd') } 20) }
-$s = Get-Content "$PSScriptRoot\sab-settings.json" -Raw | ConvertFrom-Json
-function Set-Values($key, $values) {
-  if (-not (Test-Path $key)) { New-Item $key -Force | Out-Null }
-  foreach ($p in $values.PSObject.Properties) { New-ItemProperty $key -Name $p.Name -Value ([int]$p.Value) -PropertyType DWord -Force | Out-Null }
-}
-Set-Values 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' $s.advanced
-Set-Values 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' $s.personalize
-Set-Values 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' $s.search
-$a = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent'
-if (-not (Test-Path $a)) { New-Item $a -Force | Out-Null }
-New-ItemProperty $a -Name AccentPalette -Value ([byte[]]$s.accentPalette) -PropertyType Binary -Force | Out-Null
-foreach ($n in 'accentColorMenu', 'startColorMenu') { New-ItemProperty $a -Name $n -Value ([BitConverter]::ToInt32([BitConverter]::GetBytes([uint32]$s.$n), 0)) -PropertyType DWord -Force | Out-Null }
+. "$PSScriptRoot\look.ps1"
 # some windows, so the bar has running buttons
 Start-Process notepad.exe; Start-Process mspaint.exe -ErrorAction SilentlyContinue; Start-Sleep -Seconds 3
 if ($Phase -eq 'stock') {
