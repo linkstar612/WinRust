@@ -43,6 +43,11 @@ if ($Phase -eq 'details') {
   Open-Start; Shot 'd-row-hover' 100 ($top + 6 + 22 * 6 + 11)
   Shot 'd-folder-hover' 100 572
   Shot 'd-folder-open' 100 572 -click
+  Close-Start; Open-Start; [Desk]::Wheel(100, 572, 40); Shot 'd-list-end' 100 572
+  "-- Windows' own Start menu folders: name on disk, attributes, what is in them"
+  foreach ($r in "$env:ProgramData\Microsoft\Windows\Start Menu\Programs", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs") {
+    Get-ChildItem $r -Force | Where-Object { $_.Name -match '^(Acc|Adm|Sys|Win|Star|Main)' } | ForEach-Object { "$($_.FullName.Substring($r.Length - 20)) [$($_.Attributes)] $(if ($_.PSIsContainer) { (Get-ChildItem $_.FullName -Recurse -Force | ForEach-Object { $_.FullName.Substring($_.FullName.IndexOf('Programs') + 9) }) -join ' | ' })" }
+  }
   Close-Start; Open-Start; Shot 'd-docs' 360 ($top + 87 + 16) -click -wait 1500
   Show-Windows 'documents cascade' $null
   [Desk]::Key(0x1B); Close-Start; Open-Start; Shot 'd-user' 360 ($top + 52 + 16) -click -wait 1500

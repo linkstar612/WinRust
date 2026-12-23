@@ -62,6 +62,10 @@ public static class Desk {
     SetCursorPos(x, y); System.Threading.Thread.Sleep(60);
     mouse_event(right ? 8u : 2u, 0, 0, 0, UIntPtr.Zero); mouse_event(right ? 16u : 4u, 0, 0, 0, UIntPtr.Zero);
   }
+  public static void Wheel(int x, int y, int notches) { // down for a positive number
+    SetCursorPos(x, y); System.Threading.Thread.Sleep(60);
+    for (int i = 0; i < Math.Abs(notches); i++) { mouse_event(0x800, 0, 0, unchecked((uint)(notches > 0 ? -120 : 120)), UIntPtr.Zero); System.Threading.Thread.Sleep(25); }
+  }
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   public static void Close(IntPtr h) { PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); }
   // Presses the Windows key, or clicks the Start button when `x` is given (WinRust's hooks pass scripted keys on to Windows), and returns
