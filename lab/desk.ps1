@@ -70,9 +70,23 @@ public static class Desk {
   public static void Close(IntPtr h) { PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); }
   // Presses the Windows key, or clicks the Start button when `x` is given (WinRust's hooks pass scripted keys on to Windows), and returns
   // the ms until a window of class `cls` taller than `minH` is on screen (-1: never in 5 s).
+  [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+  [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+  [DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr dc, int x, int y);
+  // The same click, but until the screen itself shows the panel's near black at (px, py), where a bright window was before.
+  public static double SeeStart(int x, int y, int px, int py) {
+    SetCursorPos(x, y); System.Threading.Thread.Sleep(150); var dc = GetDC(IntPtr.Zero);
+    try {
+      if ((GetPixel(dc, px, py) & 255) < 60) return -2; // nothing bright there: this says nothing
+      var sw = Stopwatch.StartNew(); mouse_event(2u, 0, 0, 0, UIntPtr.Zero); mouse_event(4u, 0, 0, 0, UIntPtr.Zero);
+      while (sw.ElapsedMilliseconds < 3000) if ((GetPixel(dc, px, py) & 255) < 16) return sw.Elapsed.TotalMilliseconds;
+      return -1;
+    } finally { ReleaseDC(IntPtr.Zero, dc); }
+  }
   public static double TimeStart(string cls, int minH, int x = -1, int y = 0) {
     if (x >= 0) { SetCursorPos(x, y); System.Threading.Thread.Sleep(150); }
-    var sw = Stopwatch.StartNew(); if (x >= 0) Click(x, y, false); else Key(0x5B);
+    var sw = Stopwatch.StartNew(); // Click() waits 60 ms by itself, that is no part of what is timed here
+    if (x >= 0) { mouse_event(2u, 0, 0, 0, UIntPtr.Zero); mouse_event(4u, 0, 0, 0, UIntPtr.Zero); } else Key(0x5B);
     while (sw.ElapsedMilliseconds < 5000) {
       foreach (var w in All()) if (w.Class == cls && w.Visible && !w.Cloaked && w.R.B - w.R.T > minH) return sw.Elapsed.TotalMilliseconds;
       System.Threading.Thread.Sleep(1);
@@ -139,8 +153,9 @@ function Weigh-Shell([string]$label, [string[]]$names, [scriptblock]$open, [scri
     & $open $dirs[$i % 4]; if (Wait-Until { @(& $fresh).Count } 6) { $opened++ }
     Start-Sleep -Milliseconds 500; & $fresh | ForEach-Object { [Desk]::Close($_.H) }; Start-Sleep -Milliseconds 300
   }
-  $ms = foreach ($i in 1..15) { & $start }
-  "busy stretch: $opened of 20 folder windows, Start opened in ms: $(($ms | ForEach-Object { [math]::Round($_, 1) }) -join ', ')"
+  $say = { param($v) $s = @($v | Sort-Object); "median $([math]::Round($s[[int][math]::Floor($s.Count / 2)], 1)) ($(($v | ForEach-Object { [math]::Round($_, 1) }) -join ', '))" }
+  $ms = foreach ($i in 1..15) { & $start }; "busy stretch: $opened of 20 folder windows"; "Start by a click, ms until its window is there: $(& $say $ms)"
+  $ms = foreach ($i in 1..15) { & $start $true }; "Start by a click, ms until it is on screen: $(& $say $ms)"
   Start-Sleep -Seconds 20; Measure-Shell "$label-busy" $names 30
 }
 function Wait-Until([scriptblock]$ready, [int]$maxSeconds) {

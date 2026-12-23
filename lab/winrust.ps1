@@ -19,7 +19,7 @@ $startX = @{ startallback = 28; win7 = 24; 'win11-dark' = 884 }[$Style]; if (-no
 function Close-Fly { foreach ($i in 1..4) { if (-not [Desk]::Up('topbar_fly')) { return }; [Desk]::Key(0x1B); [void](Wait-Until { -not [Desk]::Up('topbar_fly') } 1) } }
 if ($Weigh) {
   $own = 'rs-shell.exe', 'topbar.exe', 'reshell.exe', 'rust-explorer.exe', 'ShellAppRuntime.exe'
-  Weigh-Shell $Label ($own + $script:shellNames) { param($d) Start-Process "$home2\rust-explorer.exe" "`"$d`"" } { [Desk]::TimeStart('topbar_fly', 200, $startX, 1060); Start-Sleep -Milliseconds 500; Close-Fly; Start-Sleep -Milliseconds 300 }
+  Weigh-Shell $Label ($own + $script:shellNames) { param($d) Start-Process "$home2\rust-explorer.exe" "`"$d`"" } { param([bool]$see) if ($see) { [Desk]::SeeStart($startX, 1060, 400, 700) } else { [Desk]::TimeStart('topbar_fly', 200, $startX, 1060) }; Start-Sleep -Milliseconds 500; Close-Fly; Start-Sleep -Milliseconds 300 }
   Stop-Process -Name StartMenuExperienceHost, SearchHost -Force -ErrorAction SilentlyContinue
   Start-Sleep -Seconds 40; Measure-Shell "$Label-hosts-ended" ($own + $script:shellNames) 20
   [void][Desk]::TimeStart('topbar_fly', 200, $startX, 1060); Start-Sleep -Seconds 1; Close-Fly; Start-Process ms-settings:about; Start-Sleep -Seconds 12

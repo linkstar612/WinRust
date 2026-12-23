@@ -32,7 +32,7 @@ $top = 28 # the Start panel's first pixel row on a 1080 px screen; its left edge
 function Open-Start { if (-not [Desk]::Up('DV2ControlHost')) { [void][Desk]::TimeStart('DV2ControlHost', 200) }; Start-Sleep -Milliseconds 600 }
 function Close-Start { foreach ($i in 1..4) { if (-not [Desk]::Up('DV2ControlHost')) { return }; [Desk]::Key(0x1B); [void](Wait-Until { -not [Desk]::Up('DV2ControlHost') } 1) } }
 if ($Phase -eq 'weigh') {
-  Weigh-Shell 'startallback' $script:shellNames { param($d) Start-Process explorer.exe $d } { [Desk]::TimeStart('DV2ControlHost', 200); Start-Sleep -Milliseconds 500; Close-Start; Start-Sleep -Milliseconds 300 }
+  Weigh-Shell 'startallback' $script:shellNames { param($d) Start-Process explorer.exe $d } { param([bool]$see) if ($see) { [Desk]::SeeStart(28, 1060, 400, 700) } else { [Desk]::TimeStart('DV2ControlHost', 200, 28, 1060) }; Start-Sleep -Milliseconds 500; Close-Start; Start-Sleep -Milliseconds 300 }
   'REFERENCE-EXIT 0'; exit 0
 }
 if ($Phase -eq 'details') {
@@ -69,7 +69,7 @@ Save-Picture 'b-sab-desktop'
 Show-Windows 'StartAllBack' (Get-Process explorer -ErrorAction SilentlyContinue).Id
 Measure-Shell 'startallback' $script:shellNames
 Measure-Folders 'startallback' $script:shellNames { param($d) Start-Process explorer.exe $d }
-$t = foreach ($i in 1..8) { $ms = [Desk]::TimeStart('DV2ControlHost', 200); Start-Sleep -Milliseconds 500; if ($i -eq 1) { Save-Picture 'b-sab-start' }; Close-Start; Start-Sleep -Milliseconds 300; [math]::Round($ms, 1) }
+$t = foreach ($i in 1..8) { $ms = [Desk]::TimeStart('DV2ControlHost', 200, 28, 1060); Start-Sleep -Milliseconds 500; if ($i -eq 1) { Save-Picture 'b-sab-start' }; Close-Start; Start-Sleep -Milliseconds 300; [math]::Round($ms, 1) }
 "Start opens in ms: $($t -join ', ')"
 [void][Desk]::TimeStart('DV2ControlHost', 200); Start-Sleep -Milliseconds 900
 $start = [Desk]::All() | Where-Object { $_.Class -eq 'DV2ControlHost' -and $_.Visible } | Select-Object -First 1
