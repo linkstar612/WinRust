@@ -56,10 +56,17 @@ impl Profile {
 
 pub(super) unsafe fn active(layout: HKL) -> Option<Profile> {
     if !has_modes(layout) { return None }
+    let lang = layout as u16;
     MANAGER.with(|mgr| {
+        let mgr = mgr.as_ref()?;
         let mut p = TF_INPUTPROCESSORPROFILE::default();
-        mgr.as_ref()?.GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut p).ok()?;
-        Profile::from_tip(&p, layout as u16)
+        if mgr.GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut p).is_ok() && p.langid == lang {
+            return Profile::from_tip(&p, lang);
+        }
+        // only the window in front went to this language, the bar's thread is still in another: the method Windows starts for it
+        let (mut class, mut id) = (GUID::zeroed(), GUID::zeroed());
+        mgr.cast::<ITfInputProcessorProfiles>().ok()?.GetDefaultLanguageProfile(lang, &GUID_TFCAT_TIP_KEYBOARD, &mut class, &mut id).ok()?;
+        (class != GUID::zeroed()).then_some(Profile { lang, class, id })
     })
 }
 
