@@ -509,16 +509,17 @@ pub(super) fn layout(w: i32) -> Layout {
     }
     let gap = bar_gap();
     // Win7 keeps the show-desktop strip's room to the right of the clock, so the strip does not eat the clock's cell
-    let (pad, sliver) = if win7() && !vert() { (sc(6), sc(showdesk_w())) } else { (sc(6), 0) };
+    let (pad, sliver) = if sab::on() { (0, sc(sab::CELL + sab::DESK)) } else if win7() && !vert() { (sc(6), sc(showdesk_w())) } else { (sc(6), 0) };
+    let air = if sab::on() { 0 } else { sc(4) }; // between the pieces of the right group
     let clock = (w - pad - sliver - clock_w(), w - pad - sliver);
     let power = if power_keys().is_empty() {
         (clock.0, clock.0)
     } else {
-        (clock.0 - sc(4) - sc(32) * power_keys().len() as i32, clock.0 - sc(4))
+        (clock.0 - air - sc(32) * power_keys().len() as i32, clock.0 - air)
     };
-    let sys = (power.0 - sc(4) - sys_w(), power.0 - sc(4));
+    let sys = (power.0 - air - sys_w(), power.0 - air);
     let wid = (sys.0 - widgets::width() - argus::width(), sys.0);
-    let apps = (wid.0 - sc(24) * tray_count() as i32, wid.0);
+    let apps = (wid.0 - tray_cell() * tray_count() as i32, wid.0);
     let sl = i18n::style::start_left();
     let btns_len = primary_n() as i32;
     let lead = lead_keys().len() as i32;
@@ -569,13 +570,13 @@ pub(super) fn layout(w: i32) -> Layout {
     let group_n = (total_n - i32::from(sl)).max(1);
     let pitch = fit::compact_width(icon_px(), icon_air()); // the number `fit_content_w()` reserves per compact button
     let gear_air = if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
-    let left_min = sc(GEAR_X.0) + if sl { pitch + gap } else { 0 } + gear_air; // clear of the gear (and Start if pinned left)
+    let left_min = if sab::on() { sc(sab::APPS) } else { sc(GEAR_X.0) + if sl { pitch + gap } else { 0 } + gear_air }; // clear of the gear (and Start if pinned left)
     let room = (apps.0 - sc(8) - left_min).max(sc(16)); // from the left end of the row to the tray icons
     let bw = if fit_mode() || group_n * (pitch + gap) - gap <= room { pitch } else { (((room + gap) / group_n) - gap).clamp(sc(16), pitch) };
     let group_w = group_n * (bw + gap) - gap;
     // ...but never so far right that the windows' buttons run into the tray: then the whole row shifts left
     let right_limit = (apps.0 - sc(8) - group_w).max(left_min);
-    let start_left_x = if sl { sc(GEAR_X.0) } else { 0 };
+    let start_left_x = if sl && !sab::on() { sc(GEAR_X.0) } else { 0 };
     let gear_x = if sl { sc(GEAR_X.0) + bw + gap } else { sc(GEAR_X.0) };
     let x0 = if i18n::style::align_left() { left_min } else { ((w - group_w) / 2).clamp(left_min, right_limit) };
     let start_x = if sl { start_left_x } else { x0 + if opt(Opt::StartFirst) != 0 { 0 } else { lead * (bw + gap) } };
@@ -631,6 +632,11 @@ pub(super) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         if vert() { by <= 0 } else { bx <= 0 }
     };
     let first = || slot_key(0, lead_keys(), opt(Opt::StartFirst) != 0, sl);
+    if sab::on() {
+        if let Some(id) = sab::right_hit(x, &l) {
+            return id;
+        }
+    }
     if x >= l.clock.1 {
         // in Win7 the clock's right padding is the show-desktop strip itself (layout() left room for it)
         return if mac_dock() { NONE } else { SHOWDESK };
@@ -658,7 +664,7 @@ pub(super) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
     }
     if x >= l.apps.0 {
         // no chevron when nothing is hidden: the first kept icon then sits in its slot
-        return TAPP + (x - l.apps.0) / sc(24).max(1) + i32::from(!tray::chevron_shown());
+        return TAPP + (x - l.apps.0) / tray_cell().max(1) + i32::from(!tray::chevron_shown());
     }
     if !l.btn_x.is_empty() {
         let lead_n = l.lead + i32::from(!sl);

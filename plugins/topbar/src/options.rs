@@ -100,7 +100,7 @@ pub(crate) fn spacing_delta() -> i32 {
 
 /// The air on each side of an app icon, scaled: what `fit::compact_width` adds to the icon.
 pub(crate) fn icon_air() -> i32 {
-    sc(spacing_air())
+    sc(if sab::on() { sab::AIR } else { spacing_air() })
 }
 
 /// PrtSc and the island's Screenshot button share this choice. 1 selects an area, 2 captures the whole screen;
@@ -122,9 +122,14 @@ pub(crate) fn win7() -> bool {
     style() == Style::Win7
 }
 
+/// Start is the classic panel with programs at the left and places at the right (Windows 7's and StartAllBack's).
+pub(crate) fn two_pane() -> bool {
+    matches!(style(), Style::Win7 | Style::Sab)
+}
+
 /// Whether the Settings gear shows at the bar's left end. The Windows 7 style keeps it in the tools dropdown.
 pub(crate) fn gear_on_bar() -> bool {
-    opt(Opt::NoGear) == 0 && !win7()
+    opt(Opt::NoGear) == 0 && !two_pane()
 }
 
 /// Bar button width limits in bar pixels for the current style and bar size: (smallest compact, largest compact,
@@ -140,7 +145,7 @@ pub(crate) fn bar_button_limits() -> (i32, i32, i32) {
 
 /// Gap between the bar's app buttons.
 pub(crate) fn bar_gap() -> i32 {
-    sc(if win7() { 3 } else { 4 })
+    sc(if sab::on() { 0 } else if win7() { 3 } else { 4 })
 }
 
 /// Whether app buttons get a label and a wide slot: the never-combine option on any style, and always in Win7,

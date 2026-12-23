@@ -58,7 +58,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [test, bar, search]
+        # [check]: only whether it compiles. [search]: rust-search is built too; without it the bench takes it from its first run
+        part: ${{ fromJSON(contains(github.event.head_commit.message, '[check]') && '["check"]' || contains(github.event.head_commit.message, '[search]') && '["test","bar","search"]' || '["test","bar"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
@@ -66,12 +67,14 @@ jobs:
           workspaces: |
             .
             plugins/rust-search
+          key: ${{ matrix.part == 'check' && 'check' || '' }}
       - name: ${{ matrix.part }}
         shell: bash
         run: |
           set -eo pipefail
           mkdir -p out
           case ${{ matrix.part }} in
+            check) cargo check --release -p topbar --all-targets 2>&1 | tail -150 ;;
             test) cargo test --release -p winrust-common -p topbar 2>&1 | tail -60 ;;
             bar) cargo build --release -p topbar -p reshell -p rust-explorer -p rs-shell 2>&1 | tail -60
                  cp target/release/{topbar,reshell,rust-explorer,rs-shell}.exe out/ ;;
@@ -80,11 +83,11 @@ jobs:
           esac
           ls -la out
       - uses: actions/upload-artifact@v4
-        if: matrix.part != 'test'
+        if: matrix.part == 'bar' || matrix.part == 'search'
         with: { name: 'exes-${{ matrix.part }}', path: out, retention-days: 2 }
   winrust:
     needs: build
-    if: ${{ !cancelled() && github.ref == 'refs/heads/startallback' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/startallback' && !contains(github.event.head_commit.message, '[check]') }}
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
@@ -93,7 +96,9 @@ jobs:
         with: { pattern: 'exes-*', path: exes, merge-multiple: true }
       - name: Picture and weigh
         shell: powershell
+        env: { GH_TOKEN: '${{ github.token }}' }
         run: |
+          if (-not (Test-Path exes\rs.exe)) { gh run download 51210125917 -R $env:GITHUB_REPOSITORY -n exes -D first; Copy-Item first\rs*.exe exes }
           $env:LAB_OUT = "$env:RUNNER_TEMP\lab"
           powershell -NoProfile -ExecutionPolicy Bypass -File lab\winrust.ps1 -Exes exes
       - uses: actions/upload-artifact@v4

@@ -11,7 +11,8 @@ pub(crate) mod menus; // the bar's right-click menu; its labels are shown in the
 mod admin;
 pub(super) use admin::{Launcher, start_admin_key};
 mod draw;
-pub(crate) use draw::win7;
+pub(crate) use draw::{classic, win7};
+mod cascade;
 mod ime;
 mod reads;
 use reads::ReadSlot;
@@ -85,11 +86,13 @@ enum Act {
     PinGroupCard, // empty area inside an open Pinned Group card
     PinGroupTitle, // editable group title inside an open Pinned Group card
     PinGroupMember(usize), // member tile inside an open Pinned Group card
-    Power(u8),  // 0 lock, 1 sleep, 2 restart, 3 shut down, 4 hibernate
+    Power(u8),  // 0 lock, 1 sleep, 2 restart, 3 shut down, 4 hibernate, 5 sign out
     PowerMenu,   // Win7 Start: the shut-down button's arrow opens the power menu
     PowerMenuClose, // Win7 Start: a click beside the open power menu closes it
     PowerGo(u8), // the question that follows a power button: yes
     PowerNo,     // ...and no
+    Page,        // the classic Start: "Back" / "All Programs"
+    ClearQuery,  // the classic Start: the cross in the search box
     Media(u8),  // quick settings' player: 0 previous, 1 play / pause, 2 next
     Keyboard,   // the on-screen keyboard button in the Start search field
     Store,      // the mod store banner, always at the top of Start
@@ -468,6 +471,9 @@ fn power_rects(w: i32, h: i32) -> Vec<(RECT, Act)> {
 
 /// Win7 Start's left-column rows: (pinned rows, total rows). Pins show only while nothing is typed.
 fn win7_rows() -> (usize, usize) {
+    if classic::on() {
+        return classic::rows();
+    }
     let q_empty = QUERY.with_borrow(|q| q.is_empty());
     let pin_n = if q_empty { lock_pins().items.len() } else { 0 };
     (pin_n, pin_n + filtered().len())
@@ -600,7 +606,9 @@ fn rects(k: Kind) -> Vec<(RECT, Act)> {
         }
         Kind::Tools => crate::tools_keys().iter().enumerate().map(|(i, &key)| (win7::tool_rect(i), Act::Tool(key))).collect(),
         Kind::Start => {
-            let mut v = if style() == i18n::style::Style::Win7 {
+            let mut v = if classic::on() {
+                classic::hits(w, h)
+            } else if style() == i18n::style::Style::Win7 {
                 // Win7 two-column Start: left column rows, search box, right column links, shut-down split button.
                 let sy = SCROLL_Y.get();
                 let mut nodes_v = Vec::new();
@@ -689,7 +697,7 @@ fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 }
                 nodes_v
             };
-            if style() != i18n::style::Style::Win7 {
+            if !crate::two_pane() {
                 if store_on() {
                     v.push((r(20, start_top(), w - 20, start_top() + 52), Act::Store));
                 }
@@ -725,7 +733,7 @@ fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 }
             }
             // Win7: the open group card lies over the two columns, so its hit rects come last (act_at searches backwards).
-            if style() == i18n::style::Style::Win7 && QUERY.with_borrow(|q| q.is_empty()) {
+            if crate::two_pane() && QUERY.with_borrow(|q| q.is_empty()) {
                 if let Some((og, _, members)) = open_group_snapshot() {
                     let vis_rows = group_visible_rows(h, members.len());
                     let card = group_card_rect(w, h, members.len());
@@ -923,6 +931,7 @@ unsafe fn anim_step(hw: HWND) {
         let q = t * t;
         SetLayeredWindowAttributes(hw, 0, ((1.0 - q) * 255.0) as u8, LWA_ALPHA);
         SetWindowPos(hw, null_mut(), gpos.0, gpos.1 + (q * sc(10) as f32) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        classic::disc::follow(hw, ((1.0 - q) * 255.0) as u8);
         if t >= 1.0 {
             kill_ghost();
         }
@@ -931,6 +940,7 @@ unsafe fn anim_step(hw: HWND) {
         SetLayeredWindowAttributes(hw, 0, (p * 255.0) as u8, LWA_ALPHA);
         let (x, y) = FIN.get();
         SetWindowPos(hw, null_mut(), x, y + ((1.0 - p) * sc(14) as f32) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        classic::disc::follow(hw, (p * 255.0) as u8);
         if now.saturating_sub(T0.get()) >= 220 {
             KillTimer(hw, 3);
         }
@@ -1273,6 +1283,7 @@ fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
                 pinned_load(); // the search card (rs-launcher) can add to this list from another process
                 close_pin_group(null_mut(), false);
                 cancel_pin_drag(false);
+                classic::opened();
                 let empty = lock_apps().is_empty();
                 let stale = now_ms().saturating_sub(LAST_APPS_LOAD.load(Relaxed)) >= 60_000;
                 if catalog.is_none() && (empty || stale) {
@@ -1357,7 +1368,7 @@ fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
             FIN_TOP.set(at_top());
             T0.set(now_ms());
             ICON_WAIT.set(false);
-            if !glass {
+            if !glass && !(k == Kind::Start && classic::on()) {
                 let rgn = if w7 { start_region(w, h) } else { CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)) };
                 SetWindowRgn(hw, rgn, 1);
             }
@@ -1373,6 +1384,9 @@ fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
         crate::liquid::note("open: window made");
         ShowWindow(hw, SW_SHOW);
         crate::liquid::note("open: shown");
+        if k == Kind::Start && classic::on() && !quiet {
+            classic::disc::make(hw, if animate { 0 } else { 255 });
+        }
         if let Some(job) = catalog {
             job.join().unwrap();
             drain_ready_icons();
@@ -1671,6 +1685,15 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             close();
         }
         Act::Keyboard => touch_keyboard(), // the panel stays open: the keys go to its search field
+        Act::Link(i) if classic::on() => classic::place_click(FH.get(), i as usize),
+        Act::Page => classic::turn_page(),
+        Act::ClearQuery => {
+            QUERY.set(String::new());
+            ime::reset_query_caret();
+            CHOSEN.set(false);
+            query_changed(FH.get());
+        }
+        Act::PowerMenu if classic::on() => classic::power_click(FH.get()),
         Act::Link(i) => {
             link_go(i as usize);
             close();
@@ -1778,7 +1801,7 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
         Act::PinItem(idx) => {
             // In Win7 style Start, a pin item is a left-column row: open its app, or open its group card for a group.
             // Non-Win7 styles activate pins on mouse-up via activate_pin_item in finish_pin_drag.
-            if style() == i18n::style::Style::Win7 {
+            if crate::two_pane() {
                 let item = lock_pins().items.get(idx).cloned();
                 match item {
                     Some(crate::start_pins::StartItem::App(path)) => {
@@ -1846,6 +1869,7 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
                 4 => {
                     let _ = Command::new("shutdown").arg("/h").creation_flags(NO_WINDOW).spawn();
                 }
+                5 => _ = winrust_common::power::Action::SignOut.run(),
                 _ => {
                     let args = winrust_common::power::Action::ShutDown.shutdown_args().unwrap_or(&["/s", "/t", "0"]);
                     let _ = Command::new("shutdown").args(args).creation_flags(NO_WINDOW).spawn();
@@ -1899,7 +1923,10 @@ unsafe fn query_changed(hw: HWND) {
 unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let dpi = windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hw);
     let scale = SCALE.replace(if dpi == 0 { SCALE.get() } else { dpi as f32 / 96.0 });
-    let r = proc_at(hw, msg, wp, lp);
+    let r = match cascade::message(msg, wp, lp) {
+        Some(r) => r,
+        None => proc_at(hw, msg, wp, lp),
+    };
     SCALE.set(scale);
     r
 }
@@ -2090,7 +2117,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     TILE_GRAB.set(Some((i, (x, y), (x, y))));
                     SetCapture(hw);
                 } else if let Act::PinItem(idx) = a {
-                    if style() == i18n::style::Style::Win7 {
+                    if crate::two_pane() {
                         run_act(a, rc, x);
                     } else {
                         PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Top(idx), down: (x, y), cur: (x, y), active: false, dirty: false }));
@@ -2136,13 +2163,13 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                         app_menu_path(hw, &path, x, y);
                     }
                 }
-                (Kind::Start, Some((_, Act::Power(1)))) if style() != i18n::style::Style::Win7 => {
+                (Kind::Start, Some((_, Act::Power(1)))) if !crate::two_pane() => {
                     let mut at = POINT { x, y };
                     ClientToScreen(hw, &mut at);
                     crate::sleep_menu(if vert() { at.y } else { at.x });
                     return 0;
                 }
-                (Kind::Start, Some((_, Act::Power(2)))) if style() != i18n::style::Style::Win7 => {
+                (Kind::Start, Some((_, Act::Power(2)))) if !crate::two_pane() => {
                     let mut at = POINT { x, y };
                     ClientToScreen(hw, &mut at);
                     crate::restart_menu(if vert() { at.y } else { at.x });
@@ -2214,7 +2241,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     let st = if grid() { GRID_COLS } else { 2 };
                     SCROLL.set(if up { SCROLL.get().saturating_sub(st) } else { (SCROLL.get() + st).min(scroll_max()) });
                     InvalidateRect(hw, null(), 0);
-                } else if style() == i18n::style::Style::Win7 && !(OPEN_PIN_GROUP.get().is_some() && QUERY.with_borrow(|q| q.is_empty())) {
+                } else if crate::two_pane() && !(OPEN_PIN_GROUP.get().is_some() && QUERY.with_borrow(|q| q.is_empty())) {
                     let max_y = win7_max_scroll();
                     let cur = SCROLL_Y.get();
                     SCROLL_Y.set(if up { (cur - WHEEL_STEP).max(0) } else { (cur + WHEEL_STEP).min(max_y) });
@@ -2254,7 +2281,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     }
                     return 0;
                 }
-            } else if style() == i18n::style::Style::Win7 && !(OPEN_PIN_GROUP.get().is_some() && QUERY.with_borrow(|q| q.is_empty())) {
+            } else if crate::two_pane() && !(OPEN_PIN_GROUP.get().is_some() && QUERY.with_borrow(|q| q.is_empty())) {
                 if let Some(dy) = winrust_common::touch::vertical_pan_logical(hw, lp, crate::sc(96).max(96) as u32) {
                     if dy != 0 {
                         let max_y = win7_max_scroll();
@@ -2781,8 +2808,8 @@ mod tile_tests {
         if crate::mac() {
             return; // that style arms the button instead of asking
         }
-        if crate::win7() {
-            return; // the Win7 style keeps power actions behind its power menu
+        if crate::two_pane() {
+            return; // these keep power actions behind their power menu
         }
         CONFIRM.set(-1);
         for &p in power_order() {

@@ -54,6 +54,7 @@ pub(crate) fn power_face(p: u8) -> (&'static str, &'static str) {
         2 => ("\u{E777}", t!("Перезагрузка", "Restart", ja: "再起動", pt: "Reiniciar", zh: "重启", tw: "重新啟動", uk: "Перезавантаження")),
         3 => ("\u{E7E8}", t!("Завершение работы", "Shut down", ja: "シャットダウン", pt: "Desligar", zh: "关机", tw: "關機", uk: "Завершити роботу")),
         // the pill's clock glyph: Segoe Fluent's power ring is half drawn, so both places share the clock
+        5 => ("\u{E8D7}", crate::power_verb(5)),
         _ => (crate::hibernate_glyph(), t!("Гибернация", "Hibernate", ja: "休止状態", pt: "Hibernar", zh: "休眠", tw: "休眠", uk: "Гібернація")),
     }
 }

@@ -153,7 +153,7 @@ fn fav_full() -> i32 { if fav_show() { FAV_H + FAV_ROW * (fav_rows() - 1) } else
 // The macOS style's Start: narrower, rows a little lower, the list led by the recent apps under a caption, and a
 // column of places and tools at its right while nothing is typed.
 /// Start's width in logical px.
-pub(super) fn start_w() -> i32 { if crate::mac() { 500 } else if i18n::style::style() == i18n::style::Style::Win7 { win7::WIN7_W } else { 560 } }
+pub(super) fn start_w() -> i32 { if crate::mac() { 500 } else if classic::on() { classic::W } else if i18n::style::style() == i18n::style::Style::Win7 { win7::WIN7_W } else { 560 } }
 /// One row of the list.
 pub(super) fn row_h() -> i32 { if crate::mac() { 36 } else { 40 } }
 /// Start's height below its app list.
@@ -376,6 +376,9 @@ pub(super) fn start_h() -> i32 {
         // while a search is typed
         let top = 66 + (if store_on() { 62 } else { 0 }) + fav_full();
         return room.min(top + CAP_H + MAC_ROWS * row_h() + foot()).max(top + CAP_H + row_h() * 3 + foot());
+    }
+    if classic::on() {
+        return classic::height(room);
     }
     if style() == i18n::style::Style::Win7 {
         // Win7: two columns; the layout (win7.rs) moves its controls with the real height. Never taller than the
@@ -603,7 +606,7 @@ pub fn load_apps() {
     // Pre-warm every app icon so opening Start and scrolling down shows icons at once: warming only the first
     // screenful left the rows below it iconless until the worker caught up (a screenshot taken right after
     // scrolling caught blank rows).
-    let px = icon_px().max(sc(48)).max(16);
+    let px = list_icon_px();
     *BORN.lock().unwrap() = Some(born);
     // Only what was not there before: queueing the whole list again made the first Start after a minute reload every icon
     // and repaint itself whole for each of them, in the middle of its own animation.
@@ -710,6 +713,22 @@ fn folder_target(id: &str, roots: &mut std::collections::HashMap<String, String>
         roots.entry(guid.to_string()).or_insert(s?)
     }};
     Some(format!(r"{base}\{rest}").to_lowercase())
+}
+
+/// The programs that stand alone, then the folders (what is in the open one stays under it), as the classic Start has them.
+fn folders_last(keys: &[(Option<&str>, Option<&str>)], v: Vec<usize>) -> Vec<usize> {
+    let has_row = |g: &str| keys.iter().any(|k| k.1 == Some(g));
+    let (folders, alone): (Vec<usize>, Vec<usize>) = v.into_iter().partition(|&i| keys[i].1.is_some() || keys[i].0.is_some_and(has_row));
+    alone.into_iter().chain(folders).collect()
+}
+
+#[test]
+fn the_classic_list_has_its_folders_last() {
+    // a, the folder F with f1 and f2, z: F is open
+    let keys = [(None, None), (None, Some("F")), (Some("F"), None), (Some("F"), None), (None, None)];
+    let shown = grouped(&keys, vec![], "F");
+    assert_eq!(shown, [0, 1, 2, 3, 4]);
+    assert_eq!(folders_last(&keys, shown), [0, 4, 1, 2, 3]);
 }
 
 /// The list with nothing typed: `first` (the pinned apps), then loose apps and folders A to Z; the open folder's apps under it.
@@ -1021,7 +1040,7 @@ mod windows_recent_tests {
 
 pub(super) fn filtered() -> Vec<usize> {
     let (mut all, mut seg) = filtered_all();
-    if !crate::mac() {
+    if !crate::mac() && !classic::on() {
         (all, seg) = windows_recent(all);
     }
     if !(crate::mac() && i18n::style::glass_cfg().favorites) || !QUERY.with_borrow(|q| q.is_empty()) {
@@ -1090,7 +1109,8 @@ fn filtered_all() -> (Vec<usize>, Seg) {
             seg = Seg { at: v.len(), n: first.len(), new };
             v.extend(first);
         }
-        grouped(&keys, v, &lock_open_group())
+        let v = grouped(&keys, v, &lock_open_group());
+        if classic::on() { folders_last(&keys, v) } else { v }
     } else {
         // typed in the wrong layout: those matches come after the direct ones
         let fq = flip_layout(&q);

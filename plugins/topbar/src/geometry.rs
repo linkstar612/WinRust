@@ -114,7 +114,7 @@ pub(super) unsafe fn fit_content_w() -> Option<i32> {
         + if start_left { compact_w + gap } else { 0 }
         + if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
     let right = sc(6) + clock_w() + sc(4) + sc(32) * power_keys().len() as i32
-        + sc(4) + sys_w() + widgets::width() + argus::width() + sc(24) * tray_count() as i32 + sc(16)
+        + sc(4) + sys_w() + widgets::width() + argus::width() + tray_cell() * tray_count() as i32 + sc(16)
         + sc(i32::from(win7() && !vert()) * showdesk_w()); // the strip is right of the clock (buttons.rs layout)
     Some(fit::content_width(compact_n, labeled_n, gap, compact_w, label_max, left, right))
 }
@@ -161,14 +161,25 @@ pub(super) fn bar_h() -> i32 {
     if mac_dock() {
         return mac::bar_height();
     }
+    if sab::on() {
+        return sc(sab::BAR);
+    }
     let d = [-6, 0, 8, -12][i18n::style::bar_size() as usize % 4]; // small / normal / large / very small
     if vert() { sc(60 + d) } else { sc(BAR_H + d) }
+}
+
+/// The width of one tray icon's cell on the bar.
+pub(super) fn tray_cell() -> i32 {
+    sc(if sab::on() { sab::CELL } else { 24 })
 }
 
 pub(super) fn lang_slot() -> i32 {
     // topbar-no-lang.txt = 1: no label, and no slot for it either (paint() and the hit test then skip it).
     if opt(Opt::NoLang) != 0 {
         return 0;
+    }
+    if sab::on() {
+        return sab::CELL;
     }
     // A single CJK layout indicator needs less room than a three-letter tag.
     if !vert() && !has_icon() && LANG_LABEL.with_borrow(|s| s.chars().count() == 1) { 28 } else { SYS_LANG }
@@ -179,6 +190,9 @@ pub(super) fn lang_slot() -> i32 {
 pub(super) fn sys_w() -> i32 {
     if mac_dock() {
         return unsafe { mac::status().0.w }; // the Oxid dock lays the group out by its symbols' ink
+    }
+    if sab::on() {
+        return sc(lang_slot() + 3 * sab::CELL); // the volume, the network, quick settings
     }
     let devs = if vert() { 0 } else { SYS_DEV * devbat::list().len() as i32 }; // the side bar is too narrow for them
     sc(lang_slot() + SYS_WIFI + SYS_VOL + SYS_END + devs + if BAT.get().0 >= 0 { SYS_BAT } else { 0 })

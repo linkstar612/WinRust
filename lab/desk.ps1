@@ -62,9 +62,13 @@ public static class Desk {
     SetCursorPos(x, y); System.Threading.Thread.Sleep(60);
     mouse_event(right ? 8u : 2u, 0, 0, 0, UIntPtr.Zero); mouse_event(right ? 16u : 4u, 0, 0, 0, UIntPtr.Zero);
   }
-  // Presses the Windows key and returns the ms until a window of class `cls` taller than `minH` is on screen (-1: never in 5 s).
-  public static double TimeStart(string cls, int minH) {
-    var sw = Stopwatch.StartNew(); Key(0x5B);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  public static void Close(IntPtr h) { PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); }
+  // Presses the Windows key, or clicks the Start button when `x` is given (WinRust's hooks pass scripted keys on to Windows), and returns
+  // the ms until a window of class `cls` taller than `minH` is on screen (-1: never in 5 s).
+  public static double TimeStart(string cls, int minH, int x = -1, int y = 0) {
+    if (x >= 0) { SetCursorPos(x, y); System.Threading.Thread.Sleep(150); }
+    var sw = Stopwatch.StartNew(); if (x >= 0) Click(x, y, false); else Key(0x5B);
     while (sw.ElapsedMilliseconds < 5000) {
       foreach (var w in All()) if (w.Class == cls && w.Visible && !w.Cloaked && w.R.B - w.R.T > minH) return sw.Elapsed.TotalMilliseconds;
       System.Threading.Thread.Sleep(1);
@@ -108,6 +112,17 @@ function Measure-Shell([string]$label, [string[]]$names, [int]$seconds = 30) {
   $sum = [pscustomobject]@{ shell = $label; processes = @($rows).Count; privateWsMB = & $add privateWsMB; commitMB = & $add commitMB; cpuMsPerS = & $add cpuMsPerS }
   Write-Host ("TOTAL {0}: {1} processes, private working set {2} MB, commit {3} MB, CPU {4} ms/s" -f $label, $sum.processes, $sum.privateWsMB, $sum.commitMB, $sum.cpuMsPerS)
   @{ label = $label; rows = $rows; total = $sum } | ConvertTo-Json -Depth 5 | Set-Content "$script:out\weight-$label.json"
+}
+# The shell with three folder windows open, then after they were closed again. $open opens one folder.
+function Measure-Folders([string]$label, [string[]]$names, [scriptblock]$open) {
+  $had = [Desk]::All() | Where-Object Visible | ForEach-Object { $_.H }
+  foreach ($d in 'C:\Windows', 'C:\Program Files', 'C:\Users') { & $open $d; Start-Sleep -Seconds 2 }
+  Start-Sleep -Seconds 4; Save-Picture "$label-folders"
+  $new = [Desk]::All() | Where-Object { $_.Visible -and -not $_.Cloaked -and $had -notcontains $_.H -and $_.R.R - $_.R.L -gt 300 }
+  "folder windows: $(@($new).Count) ($(($new | ForEach-Object Class | Sort-Object -Unique) -join ', '))"
+  Measure-Shell "$label-folders" $names 10
+  $new | ForEach-Object { [Desk]::Close($_.H) }; Start-Sleep -Seconds 6
+  Measure-Shell "$label-after" $names 10
 }
 function Wait-Until([scriptblock]$ready, [int]$maxSeconds) {
   $clock = [Diagnostics.Stopwatch]::StartNew()

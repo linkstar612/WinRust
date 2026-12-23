@@ -31,6 +31,7 @@ mod alt_order; // Alt+Tab order: normal windows before always-on-top overlays
 mod slider; // the sliders' arithmetic, kept pure so it can be tested without Windows
 mod file_manager;
 mod mac; // the macOS style's dock
+mod sab; // the StartAllBack look
 mod liquid; // its Liquid Glass, drawn by rust-glass
 mod fade; // the glass going over from one look to the next, pure
 mod quick;
@@ -852,6 +853,8 @@ unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
         TRASH => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         TOOLS => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         SEARCH | TASKVIEW if mac_dock() => mac::lead_cx(h),
+        VOL_I | WIFI_I | LANG | BAT_I | SYS_GRP if sab::on() => sab::tip_x(h, l).unwrap_or((l.sys.0 + l.sys.1) / 2),
+        BELL if sab::on() => l.clock.1 + sc(sab::CELL) / 2,
         BELL => mac::bell_x(l) + mac::bell_w() / 2,
         SEARCH | TASKVIEW => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         CLOCK => (l.clock.0 + l.clock.1) / 2,
@@ -864,7 +867,7 @@ unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
         VOL_I => l.sys.0 + sc(lang_slot()) + sc(SYS_WIFI) + sc(SYS_VOL) / 2,
         BAT_I => l.sys.0 + sc(lang_slot()) + sc(SYS_WIFI) + sc(SYS_VOL) + sc(SYS_BAT) / 2,
         DEV_I => l.sys.1 - sc(SYS_END + SYS_DEV * devbat::list().len() as i32) / 2,
-        t if (TAPP..TAPP + 100).contains(&t) => l.apps.0 + (t - TAPP - i32::from(!tray::chevron_shown())).max(0) * sc(24) + sc(12),
+        t if (TAPP..TAPP + 100).contains(&t) => l.apps.0 + (t - TAPP - i32::from(!tray::chevron_shown())).max(0) * tray_cell() + tray_cell() / 2,
         i => l.btn_pos(i) + l.btn_width(i) / 2,
     }
 }

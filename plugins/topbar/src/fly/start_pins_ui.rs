@@ -343,7 +343,7 @@ pub(super) fn pin_tile_rect(w: i32, idx: usize) -> Option<RECT> {
 }
 
 pub(super) fn clamp_start_scroll(w: i32) {
-    if style() == i18n::style::Style::Win7 {
+    if crate::two_pane() {
         let (_, total) = win7_rows();
         SCROLL_Y.set(SCROLL_Y.get().clamp(0, win7_max_scroll()));
         SEL.set(SEL.get().min(total.saturating_sub(1)));
@@ -358,7 +358,7 @@ pub(super) fn clamp_start_scroll(w: i32) {
 
 pub(super) fn move_start_sel(w: i32, wp: usize) -> bool {
     // Win7: single-column linear list — Down/Up/Left/Right all move by one row.
-    if style() == i18n::style::Style::Win7 {
+    if crate::two_pane() {
         let (_, total) = win7_rows();
         if total == 0 {
             return false;
@@ -369,21 +369,24 @@ pub(super) fn move_start_sel(w: i32, wp: usize) -> bool {
         if !down && !up {
             return false;
         }
-        let next = if down { (cur + 1).min(total - 1) } else { cur.saturating_sub(1) };
+        let mut next = if down { (cur + 1).min(total - 1) } else { cur.saturating_sub(1) };
+        if classic::on() && !CHOSEN.replace(true) && QUERY.with_borrow(|q| q.is_empty()) {
+            next = if down { 0 } else { total - 1 }; // nothing was marked yet: the first key marks an end of the list
+        }
         SEL.set(next);
         // Scroll to keep the selected row in view (logical px; the list ends at the real panel height).
         let (_, h) = size(Kind::Start);
         let avail = win7::rows_avail(h);
-        let row_top = win7::TOP_MARGIN + next as i32 * win7::ROW_H;
-        let row_bottom = row_top + win7::ROW_H;
+        let row_top = win7::list_top() + next as i32 * win7::list_row();
+        let row_bottom = row_top + win7::list_row();
         let sy = SCROLL_Y.get();
-        let vp_top = win7::TOP_MARGIN + sy;
+        let vp_top = win7::list_top() + sy;
         let vp_bottom = vp_top + avail;
         let mut next_sy = sy;
         if row_top < vp_top {
-            next_sy = (row_top - win7::TOP_MARGIN).max(0);
+            next_sy = (row_top - win7::list_top()).max(0);
         } else if row_bottom > vp_bottom {
-            next_sy = (row_bottom - avail - win7::TOP_MARGIN).max(0);
+            next_sy = (row_bottom - avail - win7::list_top()).max(0);
         }
         SCROLL_Y.set(next_sy.clamp(0, win7::max_scroll(h, total)));
         return true;
@@ -486,10 +489,13 @@ pub(super) fn move_start_sel(w: i32, wp: usize) -> bool {
 
 pub(super) unsafe fn activate_start_sel(w: i32) -> bool {
     // Win7: sel is a row index (0..N in the left-column linear list).
-    if style() == i18n::style::Style::Win7 {
+    if crate::two_pane() {
         let (pin_n, total) = win7_rows();
         if total == 0 {
             return false;
+        }
+        if classic::on() && !CHOSEN.get() && QUERY.with_borrow(|q| q.is_empty()) {
+            return false; // nothing is marked, so Enter opens nothing
         }
         let sel = SEL.get().min(total - 1);
         if sel < pin_n {

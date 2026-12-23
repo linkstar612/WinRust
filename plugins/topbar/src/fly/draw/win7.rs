@@ -57,14 +57,18 @@ const TOOL_PAD: i32 = 6;
 /// Logical y of the bottom of the columns' content (above the footer).
 fn content_bottom(h: i32) -> i32 { h - FOOTER_H - FOOTER_PAD }
 
+/// Where the list begins and how high one of its rows is.
+pub(crate) fn list_top() -> i32 { if classic::on() { classic::top() } else { TOP_MARGIN } }
+pub(crate) fn list_row() -> i32 { if classic::on() { classic::pitch() } else { ROW_H } }
+
 /// Logical y of the bottom of the list area (the search box sits below it).
-fn rows_bottom(h: i32) -> i32 { content_bottom(h) - if show_start_search() { SEARCH_H + SEARCH_GAP } else { 0 } }
+fn rows_bottom(h: i32) -> i32 { if classic::on() { return classic::rows_bottom(h); } content_bottom(h) - if show_start_search() { SEARCH_H + SEARCH_GAP } else { 0 } }
 
 /// Logical height of the list area: the rows the left column shows at once.
-pub(crate) fn rows_avail(h: i32) -> i32 { (rows_bottom(h) - TOP_MARGIN).max(0) }
+pub(crate) fn rows_avail(h: i32) -> i32 { (rows_bottom(h) - list_top()).max(0) }
 
 /// Largest scroll offset in logical px for `rows` rows at the panel height `h`.
-pub(crate) fn max_scroll(h: i32, rows: usize) -> i32 { (rows as i32 * ROW_H - rows_avail(h)).max(0) }
+pub(crate) fn max_scroll(h: i32, rows: usize) -> i32 { (rows as i32 * list_row() - rows_avail(h)).max(0) }
 
 /// The right column's x (physical px).
 fn right_x() -> i32 { sc(MARGIN + LEFT_W + GAP) }
@@ -74,13 +78,14 @@ fn right_edge(w: i32) -> i32 { sc(w - MARGIN) }
 
 /// The row rect for the `i`th item in the left column (scrolled by `sy` logical px).
 pub(crate) fn left_row(i: usize, sy: i32) -> RECT {
+    if classic::on() { return classic::row(i, sy); }
     let top = sc(TOP_MARGIN) + i as i32 * sc(ROW_H) - sc(sy);
     RECT { left: sc(MARGIN), top, right: sc(MARGIN + LEFT_W), bottom: top + sc(ROW_H) }
 }
 
 /// The visible part of a row rect inside the list area, or None when the row is scrolled fully out of view.
 pub(crate) fn row_clip(rc: RECT, h: i32) -> Option<RECT> {
-    let top = rc.top.max(sc(TOP_MARGIN));
+    let top = rc.top.max(sc(list_top()));
     let bottom = rc.bottom.min(sc(rows_bottom(h)));
     (bottom > top).then_some(RECT { top, bottom, ..rc })
 }
@@ -127,6 +132,7 @@ pub(crate) fn link_count(h: i32, total: usize) -> usize {
 
 /// The shut-down split button rect at bottom right, above the footer.
 fn shutdown_rect(w: i32, h: i32) -> RECT {
+    if classic::on() { return classic::foot_rect(h); }
     let bottom = sc(content_bottom(h));
     RECT { left: right_x(), top: bottom - sc(SHUTDOWN_H), right: right_edge(w), bottom }
 }

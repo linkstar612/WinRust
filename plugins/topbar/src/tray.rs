@@ -464,7 +464,7 @@ pub(super) fn tray_px() -> i32 {
 
 pub(super) fn main_icon_bounds(client: RECT, along: i32) -> RECT {
     let size = sc(tray_px());
-    let offset = (sc(24) - size) / 2;
+    let offset = (tray_cell() - size) / 2;
     let (left, top) = if vert() {
         (client.right / 2 - size / 2, along + offset)
     } else {
@@ -500,7 +500,7 @@ unsafe fn drawn_icon_bounds(index: usize) -> Option<RECT> {
     let main = client_bounds(bar).and_then(|client| {
         let axis = if vert() { client.bottom } else { client.right };
         let tray_start = layout(axis).apps.0;
-        let along = tray_start + sc(24) * slot.map_or(0, |i| i as i32 + 1);
+        let along = tray_start + tray_cell() * slot.map_or(0, |i| i as i32 + 1);
         screen_bounds(bar, main_icon_bounds(client, along))
     });
     let fly = TRAYFLY.get();

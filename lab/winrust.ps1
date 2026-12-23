@@ -20,10 +20,12 @@ Save-Picture "$Label-desktop"
 Show-Windows $Label (Get-Process topbar, reshell, rust-explorer, rs-shell -ErrorAction SilentlyContinue).Id
 $names = @('rs-shell.exe', 'topbar.exe', 'reshell.exe', 'rust-explorer.exe', 'ShellAppRuntime.exe') + $script:shellNames
 Measure-Shell $Label $names
+Measure-Folders $Label $names { param($d) Start-Process "$home2\rust-explorer.exe" "`"$d`"" }
+$startX = @{ startallback = 28; win7 = 24; 'win11-dark' = 884 }[$Style]; if (-not $startX) { $startX = 884 }
 function Close-Fly { foreach ($i in 1..4) { if (-not [Desk]::Up('topbar_fly')) { return }; [Desk]::Key(0x1B); [void](Wait-Until { -not [Desk]::Up('topbar_fly') } 1) } }
-$t = foreach ($i in 1..8) { $ms = [Desk]::TimeStart('topbar_fly', 200); Start-Sleep -Milliseconds 900; if ($i -eq 2) { Save-Picture "$Label-start" }; Close-Fly; Start-Sleep -Milliseconds 400; [math]::Round($ms, 1) }
+$t = foreach ($i in 1..8) { $ms = [Desk]::TimeStart('topbar_fly', 200, $startX, 1060); Start-Sleep -Milliseconds 900; if ($i -eq 2) { Save-Picture "$Label-start" }; Close-Fly; Start-Sleep -Milliseconds 400; [math]::Round($ms, 1) }
 "Start opens in ms: $($t -join ', ')"
-[void][Desk]::TimeStart('topbar_fly', 200); Start-Sleep -Milliseconds 700
+[void][Desk]::TimeStart('topbar_fly', 200, $startX, 1060); Start-Sleep -Milliseconds 700
 foreach ($c in 'NOTE'.ToCharArray()) { [Desk]::Key([byte][char]$c); Start-Sleep -Milliseconds 120 }
 Start-Sleep -Seconds 2; Save-Picture "$Label-search"; Close-Fly; Close-Fly
 Measure-Shell "$Label-used" $names # after Start was opened: its icons are loaded now

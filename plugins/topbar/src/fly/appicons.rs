@@ -52,10 +52,15 @@ pub(super) fn enqueue_icon(path: Vec<u16>, px: i32) {
     }
 }
 
+/// The size Start's icons are loaded at. The StartAllBack look draws them at 16 px: loaded at that size they are the ones made for it.
+pub(super) fn list_icon_px() -> i32 {
+    if classic::on() { sc(16) } else { icon_px().max(sc(48)).max(16) }
+}
+
 /// Queues every app icon that is not cached yet (UI thread only: `ICONS` is thread-local). Opening Start warms the
 /// whole list in the background, so scrolling down finds the icons already there instead of iconless rows.
 pub(super) fn enqueue_missing_icons() {
-    let px = icon_px().max(sc(48));
+    let px = list_icon_px();
     let apps = lock_apps();
     let pin_paths: Vec<Vec<u16>> = lock_pins().all_paths().into_iter().map(wide).collect();
     ICONS.with_borrow_mut(|m| {

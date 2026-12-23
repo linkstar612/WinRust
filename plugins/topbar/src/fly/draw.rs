@@ -5,6 +5,7 @@ mod pages;
 use pages::*;
 mod mac;
 use mac::*;
+pub(crate) mod classic; // the StartAllBack look's Start
 pub(crate) mod win7;
 pub(crate) use win7::*;
 use super::*;
@@ -140,6 +141,12 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
         Kind::Bt => paint_bt(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Menu => paint_menu(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Tools => paint_tools(dc, w, h, f_glyph),
+        Kind::Start if classic::on() => {
+            let f_head = font(&face, 15, 400);
+            classic::paint(dc, w, h, [f_txt, f_small, f_glyph, f_gs, f_head]);
+            SelectObject(dc, f_txt);
+            DeleteObject(f_head);
+        }
         Kind::Start if style() == i18n::style::Style::Win7 => paint_start_win7(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title),
         Kind::Start if crate::mac() => mac_start(dc, w, h, &hot, [f_txt, f_small, f_glyph, f_gs, f_semi]),
         Kind::Start => paint_start(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title, f_label),

@@ -432,6 +432,10 @@ pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
         aero_layer(dc, cr);
         return dc;
     }
+    if sab::on() {
+        fill(dc, cr, p.bg, 0); // flat: no light catch, no hairline
+        return dc;
+    }
     // frosted-glass look: a hairline on top, a faint light catch under it, then the panel colour fading in
     let lit = mix(pal().bg, pal().text, 0.045);
     if vert() {
@@ -707,6 +711,10 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         }
         let _w = liquid::Span::new("  bar-follow");
         mac::follow_width(hwnd);
+        break 'horiz;
+    }
+    if sab::on() {
+        sab::paint(dc, cr, [f_txt, f_small, f_glyph, f_bold]);
         break 'horiz;
     }
     let l = layout(cr.right);

@@ -23,9 +23,10 @@ pub enum Style {
     Win11Light,
     Win11Dark,
     Mac,      // Oxid: a Liquid Glass dock hugging its icons, glass menus, Inter type
+    Sab,      // StartAllBack's classic dark setup: a flat black 40 px bar, 58 px buttons, a two-pane Start menu
 }
 
-pub const ALL: [Style; 11] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win11Light, Style::Win11Dark, Style::Mac];
+pub const ALL: [Style; 12] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win11Light, Style::Win11Dark, Style::Mac, Style::Sab];
 pub const OPACITIES: [u8; 6] = [100, 85, 70, 55, 40, 0];
 pub const ICON_SIZES: [u8; 6] = [50, 60, 70, 80, 90, 100];
 pub const SIDES: [Side; 4] = [Side::Bottom, Side::Top, Side::Left, Side::Right];
@@ -201,6 +202,7 @@ impl Style {
             Style::Win11Light => "win11-light",
             Style::Win11Dark => "win11-dark",
             Style::Mac => "oxid",
+            Style::Sab => "startallback",
         }
     }
     /// The name the user sees.
@@ -217,6 +219,7 @@ impl Style {
             Style::Win11Light => crate::t!("Windows 11 (светлая)", "Windows 11 Light", ja: "Windows 11 ライト", pt: "Windows 11 claro", zh: "Windows 11 浅色", tw: "Windows 11 淺色", uk: "Windows 11 (світла)"),
             Style::Win11Dark => crate::t!("Windows 11 (тёмная)", "Windows 11 Dark", ja: "Windows 11 ダーク", pt: "Windows 11 escuro", zh: "Windows 11 深色", tw: "Windows 11 深色", uk: "Windows 11 (темна)"),
             Style::Mac => "Oxid",
+            Style::Sab => "StartAllBack",
         }
     }
     /// Unknown or empty text (no file yet, a hand edit) is the normal style.
@@ -475,8 +478,8 @@ static ALIGN_LEFT: Flag = Flag::new("align-left.txt");
 /// Start and the pinned apps sit at the bar's left end, like Windows 10. The file says 1 or 0; without it the bar looks like the
 /// Windows it runs on: left on 10, centered on 11. Re-read once a second.
 pub fn align_left() -> bool {
-    if style() == Style::Win7 {
-        return true; // the Windows 7 style always runs from the left corner
+    if matches!(style(), Style::Win7 | Style::Sab) {
+        return true; // these always run from the left corner
     }
     ALIGN_LEFT.get(|| !crate::win11())
 }
@@ -505,8 +508,8 @@ static START_LEFT: Flag = Flag::new("start-left.txt");
 
 /// Start (Windows) button sits at the bar's far left end next to the gear, even when app buttons stay centered. Re-read once a second.
 pub fn start_left() -> bool {
-    if style() == Style::Win7 {
-        return true; // in the Windows 7 style Start sits in the left corner, as on Windows 7
+    if matches!(style(), Style::Win7 | Style::Sab) {
+        return true; // here Start sits in the left corner, as on Windows 7
     }
     START_LEFT.get(|| false)
 }
@@ -607,7 +610,7 @@ pub const fn rgb(r: u8, g: u8, b: u8) -> u32 {
 }
 
 /// In the order of `ALL`. Neutral, low-contrast surfaces and one restrained accent (the look of macOS / modern fintech apps).
-pub const PALS: [Pal; 11] = [
+pub const PALS: [Pal; 12] = [
     // normal: graphite with the Apple system blue
     Pal { bg: rgb(22, 22, 24), line: rgb(46, 46, 50), hover: rgb(36, 36, 40), active: rgb(44, 44, 49), accent: rgb(10, 132, 255), text: rgb(245, 245, 247), dim: rgb(142, 142, 147) },
     // terminal: green on black
@@ -630,6 +633,8 @@ pub const PALS: [Pal; 11] = [
     Pal { bg: rgb(32, 32, 32), line: rgb(59, 59, 59), hover: rgb(42, 42, 42), active: rgb(51, 51, 51), accent: rgb(96, 205, 255), text: rgb(255, 255, 255), dim: rgb(157, 157, 157) },
     // macos: dark vibrancy. Window graphite, separator grey, the system blue, label white and secondary label grey
     Pal { bg: rgb(30, 30, 32), line: rgb(62, 62, 66), hover: rgb(50, 50, 54), active: rgb(64, 64, 68), accent: rgb(10, 132, 255), text: rgb(242, 242, 247), dim: rgb(152, 152, 158) },
+    // startallback: flat black, its greys as measured, the running apps' line as the accent
+    Pal { bg: rgb(0, 0, 0), line: rgb(30, 30, 30), hover: rgb(25, 25, 25), active: rgb(51, 51, 51), accent: rgb(171, 170, 166), text: rgb(255, 255, 255), dim: rgb(140, 140, 140) },
 ];
 
 /// Status colours shared by every style (Apple's dark-mode system green, yellow, red).

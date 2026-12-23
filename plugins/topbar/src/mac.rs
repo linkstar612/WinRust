@@ -1209,8 +1209,30 @@ unsafe fn account_picture() -> *mut GpImage {
         }
         CloseHandle(tok);
     }
+    if img.is_null() && style() == Style::Sab {
+        // an account without a picture of its own is shown with Windows' default one
+        let file = std::env::var("ProgramData").unwrap_or_default() + r"\Microsoft\User Account Pictures\user-192.png";
+        if GdipLoadImageFromFile(wide(&file).as_ptr(), &mut img) != 0 {
+            img = null_mut();
+        }
+    }
     PICTURE.set(Some(img as isize));
     img
+}
+
+/// A light ring `s` px across around a grey disc: what the account's picture lies on.
+pub(crate) unsafe fn draw_ring(dc: HDC, s: f32) {
+    let g = canvas(dc);
+    if g.is_null() {
+        return;
+    }
+    for (c, d) in [(0xFFE6_E6E6u32, 0.0f32), (0xFF66_6666, 1.0)] {
+        let mut br: *mut GpSolidFill = null_mut();
+        GdipCreateSolidFill(c, &mut br);
+        GdipFillEllipse(g, br as *mut GpBrush, d, d, s - 2.0 * d, s - 2.0 * d);
+        GdipDeleteBrush(br as *mut GpBrush);
+    }
+    GdipDeleteGraphics(g);
 }
 
 /// The account's picture as a disc `s` px across at (x, y). false = the account has none (nothing is drawn).

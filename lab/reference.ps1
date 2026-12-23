@@ -15,6 +15,7 @@ Restart-Explorer
 Save-Picture 'a-stock'
 Show-Windows 'stock' (Get-Process explorer -ErrorAction SilentlyContinue).Id
 Measure-Shell 'stock' $script:shellNames
+Measure-Folders 'stock' $script:shellNames { param($d) Start-Process explorer.exe $d }
 'REFERENCE-EXIT 0'; exit 0
 }
 
@@ -58,6 +59,7 @@ if ($Phase -eq 'details') {
 Save-Picture 'b-sab-desktop'
 Show-Windows 'StartAllBack' (Get-Process explorer -ErrorAction SilentlyContinue).Id
 Measure-Shell 'startallback' $script:shellNames
+Measure-Folders 'startallback' $script:shellNames { param($d) Start-Process explorer.exe $d }
 $t = foreach ($i in 1..8) { $ms = [Desk]::TimeStart('DV2ControlHost', 200); Start-Sleep -Milliseconds 500; if ($i -eq 1) { Save-Picture 'b-sab-start' }; Close-Start; Start-Sleep -Milliseconds 300; [math]::Round($ms, 1) }
 "Start opens in ms: $($t -join ', ')"
 [void][Desk]::TimeStart('DV2ControlHost', 200); Start-Sleep -Milliseconds 900

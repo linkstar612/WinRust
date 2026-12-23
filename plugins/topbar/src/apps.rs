@@ -238,6 +238,9 @@ pub(super) fn icon_px() -> i32 {
     if mac_dock() {
         return mac::icon_load_px();
     }
+    if sab::on() && opt(Opt::AppIconPx) == 0 {
+        return sc(sab::ICON);
+    }
     // Auto follows the bar size the way Explorer's does: 16 / 24 / 32 px (#490). The general "Icons" percentage
     // scales the bar's other symbols, not these.
     sc(app_icon::logical(i18n::style::bar_size(), i18n::style::icon_size(), opt(Opt::AppIconPx)))
