@@ -14,6 +14,35 @@ pub(super) fn search_wanted() -> Option<String> {
     parse_search(env::args().skip(1))
 }
 
+/// `--properties <path>`: the shell's sheet for it and nothing else. It is on a thread of its own, so this waits until it is closed.
+pub(super) fn show_properties(path: PathBuf) {
+    unsafe extern "system" fn find(h: HWND, lp: LPARAM) -> windows_sys::core::BOOL {
+        let mut pid = 0;
+        unsafe { GetWindowThreadProcessId(h, &mut pid) };
+        if pid == std::process::id() && unsafe { IsWindowVisible(h) } != 0 {
+            unsafe { *(lp as *mut bool) = true };
+            return 0;
+        }
+        1
+    }
+    sh::init();
+    properties(&path);
+    let (start, mut seen) = (std::time::Instant::now(), false);
+    loop {
+        let mut m: MSG = unsafe { std::mem::zeroed() };
+        while unsafe { PeekMessageW(&mut m, std::ptr::null_mut(), 0, 0, PM_REMOVE) } != 0 {
+            unsafe { TranslateMessage(&m); DispatchMessageW(&m); }
+        }
+        let mut up = false;
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::EnumWindows(Some(find), (&raw mut up) as LPARAM) };
+        seen |= up;
+        if !up && (seen || start.elapsed().as_secs() >= 10) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(if seen { 200 } else { 30 }));
+    }
+}
+
 pub(super) fn parse_search(mut args: impl Iterator<Item = String>) -> Option<String> {
     if args.next()? != "--search" {
         return None;

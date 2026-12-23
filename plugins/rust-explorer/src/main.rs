@@ -774,6 +774,9 @@ fn main() {
     if env::args().nth(1).as_deref() == Some("--settings") {
         return winrust_common::settings::open_and_wait(&env::args().nth(2).unwrap_or_default());
     }
+    if let (Some("--properties"), Some(path)) = (env::args().nth(1).as_deref(), env::args().nth(2)) {
+        return show_properties(PathBuf::from(path));
+    }
     let find = search_wanted().is_some(); // what follows is text, not an address
     let bin = !find && bin_wanted();
     if let Some(t) = namespace_target().filter(|t| !bin && !find && !is_this_pc_address(t)) {
