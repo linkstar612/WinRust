@@ -414,7 +414,9 @@ pub(crate) fn rx_install() -> Result<(), String> {
         if first_setup && !has_snapshot {
             AUTO_RESTART_SHELL.capture(trim_read, trim_write)?;
         }
-        for k in RX_FOLDERS {
+        // folders the user leaves to Explorer's windows (docs/explorer-folders.md) stay there
+        let folders_here = i18n::reg::get_dword(&i18n::reg::for_user(RX_SWITCH, sid), "ExplorerFolders") != Some(1);
+        for k in RX_FOLDERS.into_iter().filter(|_| folders_here) {
             let key = i18n::reg::for_user(k, sid);
             let c = format!(r"{key}\command");
             run("reg", &["add", &c, "/ve", "/t", "REG_SZ", "/d", &format!("\"{}\" \"%1\"", fm.display()), "/f"])?;

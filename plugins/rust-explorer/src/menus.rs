@@ -160,6 +160,9 @@ pub(super) fn link_target(lnk: &Path) -> Option<PathBuf> {
 /// Opens a folder window on `target`'s folder with it selected (the file manager's own `/select` command line).
 pub(super) fn show_in_folder(target: &Path) {
     use std::os::windows::process::CommandExt;
+    if winrust_common::explorer_folders() {
+        return winrust_common::reveal(&target.to_string_lossy());
+    }
     let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).raw_arg(format!("/select,\"{}\"", target.display())).spawn();
 }
 

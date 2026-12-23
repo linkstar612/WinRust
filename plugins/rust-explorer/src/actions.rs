@@ -372,6 +372,12 @@ pub(super) fn real_paths(paths: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
     }
 }
 
+/// A folder window of its own: ours, or Explorer's where folders stay with it.
+fn open_window(folder: &std::ffi::OsStr) {
+    let exe = if winrust_common::explorer_folders() { winrust_common::launch::system_program("explorer.exe").into() } else { env::current_exe().unwrap_or_default() };
+    let _ = std::process::Command::new(exe).arg(folder).spawn();
+}
+
 /// Enter / double click on a row.
 pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
     // a file inside a zip: a real copy in the temp folder first
@@ -383,8 +389,8 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
         _ => p,
     };
     let zip = !is_dir && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) && p.is_file();
-    if is_bin(&p) { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg("--bin").spawn(); }
-    else if (is_dir || zip) && desk() { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg(p).spawn(); }
+    if is_bin(&p) { open_window((if winrust_common::explorer_folders() { "shell:RecycleBinFolder" } else { "--bin" }).as_ref()); }
+    else if (is_dir || zip) && desk() { open_window(p.as_os_str()); }
     else if is_dir { load(h, p) }
     else if sh::is_portable(&p) { let _ = sh::open_portable(h, &p); } // a file on a phone: the shell copies it out and opens it
     else if zip { load(h, p) } // a zip opens like a folder (on the desktop: in its own window, above, #738); "Extract here" is in its menu

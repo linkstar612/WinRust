@@ -81,9 +81,15 @@ pub fn wlan_api() -> bool {
     })
 }
 
-/// The installed rust-explorer.
+/// Folders open in Explorer's own windows although its shell is replaced: for a setup that restyles those windows, StartAllBack's
+/// ribbon for one. See docs/explorer-folders.md.
+pub fn explorer_folders() -> bool {
+    reg::get_dword(r"HKCU\Software\rs-shell", "ExplorerFolders") == Some(1)
+}
+
+/// The installed rust-explorer, unless folders stay with Explorer.
 pub fn file_manager() -> Option<PathBuf> {
-    Some(PathBuf::from(launch::program_files_dir()).join(r"rust-explorer\rust-explorer.exe")).filter(|p| p.is_file())
+    Some(PathBuf::from(launch::program_files_dir()).join(r"rust-explorer\rust-explorer.exe")).filter(|p| p.is_file() && !explorer_folders())
 }
 
 /// Redirect Windows Explorer entry points only while the replacement is enabled.
