@@ -1,9 +1,5 @@
 # Close pictures of the StartAllBack look, the same ones reference.ps1 -Phase details takes of StartAllBack.
-$top = 28 # the Start panel's first pixel row on a 1080 px screen; its left edge is at x 8
-$docs = [Environment]::GetFolderPath('MyDocuments')
-foreach ($n in 'Alpha', 'Beta') { New-Item -ItemType Directory -Force "$docs\$n" | Out-Null; Set-Content "$docs\$n\inside.txt" 'x' }
-Set-Content "$docs\notes.txt" 'x'; Set-Content "$docs\page.html" 'x'
-function Open-Start { if (-not [Desk]::Up('topbar_fly')) { [void][Desk]::TimeStart('topbar_fly', 200, 28, 1060) }; Start-Sleep -Milliseconds 700 }
+. "$PSScriptRoot\start.ps1"
 function Shot($name, $x, $y, [switch]$click, [int]$wait = 700) { if ($click) { [Desk]::Click($x, $y, $false) } else { [void][Desk]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 60; [void][Desk]::SetCursorPos($x + 1, $y) }; Start-Sleep -Milliseconds $wait; Save-Picture $name }
 Open-Start; Shot 'd-row-hover' 100 ($top + 6 + 22 * 6 + 11)
 Shot 'd-folder-hover' 100 572; Shot 'd-folder-open' 100 572 -click; Close-Fly
