@@ -1,8 +1,8 @@
 # One phase: stock Explorer (-Phase stock), Explorer with StartAllBack set up like lab\sab-settings.json (-Phase sab),
-# close pictures of that setup's menus and highlights (-Phase details), its tray with two input languages (-Phase input), or only its
-# weight, idle and after use (-Phase weigh).
+# close pictures of that setup's menus and highlights (-Phase details), its tray with two input languages (-Phase input), its
+# right-click menus and tray panels (-Phase clicks), or only its weight, idle and after use (-Phase weigh).
 # Pictures and weights go to LAB_OUT.
-param([ValidateSet('stock', 'sab', 'details', 'input', 'weigh')][string]$Phase = 'sab')
+param([ValidateSet('stock', 'sab', 'details', 'input', 'clicks', 'weigh')][string]$Phase = 'sab')
 . "$PSScriptRoot\desk.ps1"
 [Desk]::Resize(1920, 1080); Start-Sleep -Seconds 3
 "session: $((Get-Process -Id $PID).SessionId), user $env:USERNAME, os $([Environment]::OSVersion.Version)"
@@ -31,6 +31,7 @@ if ($Phase -eq 'weigh') {
   'REFERENCE-EXIT 0'; exit 0
 }
 if ($Phase -eq 'input') { Save-Inputs; 'REFERENCE-EXIT 0'; exit 0 }
+if ($Phase -eq 'clicks') { $open = ${function:Open-Start}; . "$PSScriptRoot\clicks.ps1"; Save-Clicks $open; 'REFERENCE-EXIT 0'; exit 0 }
 if ($Phase -eq 'details') {
   $docs = [Environment]::GetFolderPath('MyDocuments')
   foreach ($n in 'Alpha', 'Beta') { New-Item -ItemType Directory -Force "$docs\$n" | Out-Null; Set-Content "$docs\$n\inside.txt" 'x' }

@@ -1,9 +1,10 @@
 # WinRust as the shell on a throwaway machine: Explorer goes, rs-shell.exe takes over. Pictures and weights go to LAB_OUT.
 # -Exes: the folder with topbar, reshell, rust-explorer, rs-shell, rs and rs-launcher. -Style: a name out of style.rs.
 # -Use: only whether every kind of entry does what it shows (use.ps1). -Tray: only the tray with two input languages (input.ps1).
+# -Clicks: only what right clicks and the tray open (clicks.ps1).
 # -Ribbon: folders stay in Explorer's windows, with the ribbon StartAllBack gives them (docs\explorer-folders.md).
 # -Weigh: only the weight, idle and after use, and once more with Windows' own Start and search hosts ended.
-param([Parameter(Mandatory)][string]$Exes, [string]$Style = 'startallback', [string]$Label = "winrust-$Style", [switch]$Search, [switch]$Weigh, [switch]$Use, [switch]$Tray, [switch]$Ribbon)
+param([Parameter(Mandatory)][string]$Exes, [string]$Style = 'startallback', [string]$Label = "winrust-$Style", [switch]$Search, [switch]$Weigh, [switch]$Use, [switch]$Tray, [switch]$Clicks, [switch]$Ribbon)
 . "$PSScriptRoot\desk.ps1"
 [Desk]::Resize(1920, 1080); Start-Sleep -Seconds 2
 . "$PSScriptRoot\look.ps1"
@@ -27,9 +28,11 @@ Start-Process "$home2\rs-shell.exe" -WorkingDirectory $home2
 "bar up: $(Wait-Until { [Desk]::Up('topbar') } 40)"
 $startX = @{ startallback = 28; win7 = 24; 'win11-dark' = 884 }[$Style]; if (-not $startX) { $startX = 884 }
 # Escape closes a panel, a click on the empty desktop one that never got the keyboard (a scripted click gives no right to it)
-function Close-Fly { foreach ($i in 1..5) { if (-not [Desk]::Up('topbar_fly')) { return }; if ($i -lt 3) { [Desk]::Key(0x1B) } else { [Desk]::Click(1850, 420, $false) }; [void](Wait-Until { -not [Desk]::Up('topbar_fly') } 1) } }
+$panel = { [Desk]::Up('topbar_fly') -or [Desk]::Up('topbar_trayfly') }
+function Close-Fly { foreach ($i in 1..5) { if (-not (& $panel)) { return }; if ($i -lt 3) { [Desk]::Key(0x1B) } else { [Desk]::Click(1850, 420, $false) }; [void](Wait-Until { -not (& $panel) } 1) } }
 $openFolder = if ($Ribbon) { { param($d) Start-Process $d } } else { { param($d) Start-Process "$home2\rust-explorer.exe" "`"$d`"" } }
 if ($Use) { Start-Sleep -Seconds 12; . "$PSScriptRoot\use.ps1"; Get-Content "$env:LOCALAPPDATA\rs-shell\log.txt" -Tail 20; 'WINRUST-EXIT 0'; exit 0 }
+if ($Clicks) { Start-Sleep -Seconds 12; . "$PSScriptRoot\clicks.ps1"; Save-Clicks { Close-Fly; Open-Start }; Get-Content "$env:LOCALAPPDATA\rs-shell\log.txt" -Tail 20; 'WINRUST-EXIT 0'; exit 0 }
 if ($Tray) { Start-Sleep -Seconds 12; Save-Inputs; Get-Content "$env:LOCALAPPDATA\rs-shell\log.txt" -Tail 20; 'WINRUST-EXIT 0'; exit 0 }
 if ($Weigh) {
   $own = 'rs-shell.exe', 'topbar.exe', 'reshell.exe', 'rust-explorer.exe', 'ShellAppRuntime.exe'

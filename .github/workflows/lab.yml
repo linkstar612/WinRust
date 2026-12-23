@@ -1,6 +1,6 @@
 # The bench of the startallback branch: builds the shell parts, then pictures and weighs each shell on a throwaway machine.
 # Independent parts run at the same time. A commit message with [ref] runs the stock and StartAllBack phases too,
-# [details] on the lab-ref branch only StartAllBack's close pictures and its tray with two input languages, [input] only the latter. [weigh]: only the weights, idle and after
+# [details] on the lab-ref branch only StartAllBack's close pictures and its tray with two input languages, [input] only the latter, [clicks] its right-click menus and tray panels. [weigh]: only the weights, idle and after
 # use, of StartAllBack and of the startallback look, on three machines each.
 name: lab
 on:
@@ -15,13 +15,13 @@ concurrency:
   cancel-in-progress: true
 jobs:
   reference:
-    if: contains(github.event.head_commit.message, '[ref]') || contains(github.event.head_commit.message, '[details]') || contains(github.event.head_commit.message, '[input]') || contains(github.event.head_commit.message, '[weigh]')
+    if: contains(github.event.head_commit.message, '[ref]') || contains(github.event.head_commit.message, '[details]') || contains(github.event.head_commit.message, '[input]') || contains(github.event.head_commit.message, '[clicks]') || contains(github.event.head_commit.message, '[weigh]')
     runs-on: windows-2025
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        phase: ${{ fromJSON(contains(github.event.head_commit.message, '[details]') && '["details","input"]' || contains(github.event.head_commit.message, '[input]') && '["input"]' || contains(github.event.head_commit.message, '[weigh]') && '["weigh"]' || '["stock","sab"]') }}
+        phase: ${{ fromJSON(contains(github.event.head_commit.message, '[details]') && '["details","input"]' || contains(github.event.head_commit.message, '[input]') && '["input"]' || contains(github.event.head_commit.message, '[clicks]') && '["clicks"]' || contains(github.event.head_commit.message, '[weigh]') && '["weigh"]' || '["stock","sab"]') }}
         machine: ${{ fromJSON(contains(github.event.head_commit.message, '[weigh]') && '[1,2,3]' || '[1]') }}
     steps:
       - uses: actions/checkout@v4
@@ -115,7 +115,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(contains(github.event.head_commit.message, '[weigh]') && '["weigh-1","weigh-2","weigh-3"]' || '["look","use","tray","ribbon"]') }}
+        part: ${{ fromJSON(contains(github.event.head_commit.message, '[weigh]') && '["weigh-1","weigh-2","weigh-3"]' || '["look","use","tray","clicks","ribbon"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -126,7 +126,7 @@ jobs:
         run: |
           if (-not (Test-Path exes\rs.exe)) { gh run download 51210125917 -R $env:GITHUB_REPOSITORY -n exes -D first; Copy-Item first\rs.exe, first\rs-launcher.exe exes }
           $env:LAB_OUT = "$env:RUNNER_TEMP\lab"
-          $only = @(switch -Wildcard ('${{ matrix.part }}') { 'use' { '-Use' } 'tray' { '-Tray' } 'ribbon' { '-Ribbon' } 'weigh-*' { '-Weigh' } })
+          $only = @(switch -Wildcard ('${{ matrix.part }}') { 'use' { '-Use' } 'tray' { '-Tray' } 'clicks' { '-Clicks' } 'ribbon' { '-Ribbon' } 'weigh-*' { '-Weigh' } })
           powershell -NoProfile -ExecutionPolicy Bypass -File lab\winrust.ps1 -Exes exes @only
       - uses: actions/upload-artifact@v4
         if: always()

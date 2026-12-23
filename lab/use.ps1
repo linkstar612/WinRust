@@ -43,5 +43,13 @@ foreach ($p in @('hidden icons', 1699), @('network', 1761), @('quick settings', 
   Close-Fly; Start-Sleep -Milliseconds 1200; $w = [Diagnostics.Stopwatch]::StartNew(); [Desk]::Click($p[1], 1060, $false)
   Add-Result "the bar, $($p[0])" ([bool](Wait-Until { [Desk]::Up('topbar_fly') -or [Desk]::Up('topbar_trayfly') } 4)) $w.Elapsed.TotalMilliseconds 'its panel'
 }
+# right clicks: on Start, on the bar, on the clock, and on Notepad's button; the menus stand on the pointer, a list 8 px over the bar
+$right = { param($x, $rowX, $rowY) [Desk]::Click($x, 1060, $true); Start-Sleep -Milliseconds 900; [Desk]::Click($rowX, $rowY, $false) }
+Use-Start 'right click on Start, Run' '\bRun$' { & $right 28 120 951 } -NoStart
+Use-Start 'right click on Start, Computer Management' 'Computer Management' { & $right 28 120 748 } -NoStart
+Use-Start 'right click on the bar, Properties' '.' { & $right 1200 1260 1042 } -NoStart
+Use-Start 'right click on the clock, Adjust date/time' 'Date and Time' { & $right 1845 1730 881 } -NoStart
+Use-Start 'right click on the network, Network Connections' 'Network Connections' { & $right 1761 1730 1014 } -NoStart
+Use-Start "a button's list, the program" '^Notepad ' { & $right 261 220 957 } -NoStart
 Close-Fly; Open-Start; [Desk]::Key(0x1B); Add-Result 'Escape closes Start' ([bool](Wait-Until { -not [Desk]::Up('topbar_fly') } 3)) 0 'closed'
 "USE $script:good of $script:tried"
