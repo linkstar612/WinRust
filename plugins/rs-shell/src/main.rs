@@ -143,7 +143,31 @@ fn find_exe(name: &str) -> PathBuf {
     PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into())).join("topbar").join(name)
 }
 
-fn bar_up() -> bool { unsafe { !FindWindowW(wide("topbar").as_ptr(), std::ptr::null()).is_null() } }
+fn bar() -> HWND { unsafe { FindWindowW(wide("topbar").as_ptr(), std::ptr::null()) } }
+
+/// The bar is there and answers. One that hangs counts as gone: its window stays on screen, so asking for the window alone never noticed.
+fn bar_up() -> bool {
+    let h = bar();
+    !h.is_null() && unsafe { IsHungAppWindow(h) } == 0
+}
+
+/// Starts the bar. One that hangs is ended first, or the new one would find it there and quit.
+fn start_bar() -> std::io::Result<()> {
+    if end_owner(bar()) { log("the bar hung: ended"); }
+    quiet(find_exe("topbar.exe")).spawn().map(|_| ())
+}
+
+/// Ends the program a window belongs to and waits until the window is gone, two seconds at most. false = there is no such window.
+fn end_owner(h: HWND) -> bool {
+    let mut pid = 0;
+    if h.is_null() || unsafe { GetWindowThreadProcessId(h, &mut pid) } == 0 || pid == 0 { return false; }
+    winrust_common::proc::kill(pid);
+    for _ in 0..40 {
+        if unsafe { IsWindow(h) } == 0 { break; }
+        thread::sleep(Duration::from_millis(50));
+    }
+    true
+}
 
 /// Explorer is not the shell, so the dialogs it normally places (Windows' "How do you want to open this file?" chooser,
 /// Properties, ...) can be created at (0,0) or off the monitor and get clipped (#191). Pull a shown top-level window back
@@ -305,7 +329,7 @@ fn supervise() {
         if misses >= 6 { // ~6 s: the loop ticks every second now
             if since.elapsed() > Duration::from_secs(120) { (starts, since) = (0, Instant::now()); }
             starts += 1;
-            if starts > 3 || quiet(find_exe("topbar.exe")).spawn().is_err() {
+            if starts > 3 || start_bar().is_err() {
                 // topbar will not stay up: hand the session to explorer so the user is never left with nothing
                 let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status();
                 start_shell_explorer(); // ends ShellAppRuntime first, or Explorer never takes the desktop
@@ -559,7 +583,11 @@ fn start_app_runtime() {
 }
 
 /// Gives the user Explorer back (with a normal, not elevated, token: the shell must never run elevated).
+/// Hands the session to Explorer. Our desktop goes first: Explorer becomes the shell only where there is no desktop yet, beside ours it
+/// opened a folder window and the session was left without a taskbar.
 fn start_shell_explorer() {
+    let desktop = unsafe { FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr()) };
+    if end_owner(desktop) { log("our desktop ended for explorer"); }
     let r = winrust_common::proc::start_shell_explorer();
     log(&format!("explorer shell started -> {:?}", r.map(|_| ())));
 }
@@ -678,6 +706,15 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
         if replace && killed && !winrust_common::settings::explorer_lent() {
             let explorers = winrust_common::proc::shell_explorers();
             if !explorers.is_empty() {
+                if !bar_up() {
+                    // somebody started Explorer because the bar is gone or hangs (the way back the README names): it is theirs. That one
+                    // came up beside our desktop and is no shell, so it starts once more without it
+                    log("explorer started while the bar is down: the session is handed over");
+                    let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status();
+                    kill_shell_explorer();
+                    start_shell_explorer();
+                    return;
+                }
                 log(&format!("stray shell explorer detected: {}", explorers.len()));
                 kill_shell_explorer();
             }
@@ -687,7 +724,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
         if misses < 2 { continue; }
         if since.elapsed() > Duration::from_secs(120) { (starts, since) = (0, Instant::now()); } // as in supervise: rare crashes do not add up
         starts += 1;
-        if starts > 3 || quiet(find_exe("topbar.exe")).spawn().is_err() {
+        if starts > 3 || start_bar().is_err() {
             // the bar will not stay up: give the system's taskbar (and, if we ended it, Explorer) back and stop
             let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status();
             if replace { start_shell_explorer(); }

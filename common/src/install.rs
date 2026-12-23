@@ -68,9 +68,10 @@ pub fn installed_version() -> Option<String> {
     installed_version_in(&home(), arp.as_deref())
 }
 
-/// Whether automatic updates are enabled (`HKLM\...\Uninstall\WinRust\AutoUpdate != 0`). Defaults to `true` when missing.
+/// Whether automatic updates are enabled (`HKLM\...\Uninstall\WinRust\AutoUpdate = 1`). Off when missing in this fork: the updater
+/// fetches the releases of HuhDept/WinRust, which would replace the fork's own programs without a word.
 pub fn autoupdate_enabled() -> bool {
-    crate::reg::get_dword(ARP_KEY, "AutoUpdate") != Some(0)
+    crate::reg::get_dword(ARP_KEY, "AutoUpdate") == Some(1)
 }
 
 /// Whether the background watcher should only notify (ask before installing) instead of silently installing updates.
