@@ -382,7 +382,8 @@ fn chinese_mode(query: impl Fn(WPARAM) -> Option<usize>) -> Option<&'static str>
     Some(if conversion & IME_CMODE_NATIVE as usize != 0 { "中" } else { "英" })
 }
 
-/// The letters of a Japanese and a Korean input method's modes, as the methods write them.
+/// The letters of a Japanese and a Korean input method's modes, as the methods write them. "_A": the Japanese one is on and
+/// writes Latin letters.
 fn japanese_mode(query: impl Fn(WPARAM) -> Option<usize>) -> Option<&'static str> {
     if query(IMC_GETOPENSTATUS)? == 0 {
         return Some("A");
@@ -390,7 +391,7 @@ fn japanese_mode(query: impl Fn(WPARAM) -> Option<usize>) -> Option<&'static str
     let conversion = query(IMC_GETCONVERSIONMODE)?;
     let is = |flag: u32| conversion & flag as usize != 0;
     Some(match (is(IME_CMODE_NATIVE), is(IME_CMODE_KATAKANA), is(IME_CMODE_FULLSHAPE)) {
-        (false, _, false) => "A",
+        (false, _, false) => "_A",
         (false, _, true) => "Ａ",
         (true, false, _) => "あ",
         (true, true, false) => "ｶ",
@@ -429,7 +430,7 @@ unsafe fn lang_name(target: HWND, layout: HKL) -> Option<String> {
 
 /// The letter of the mode the input method is in now, when the label is one.
 pub(crate) fn mode() -> Option<String> {
-    LANG_LABEL.with_borrow(|l| matches!(l.as_str(), "中" | "英" | "A" | "Ａ" | "あ" | "カ" | "ｶ" | "가").then(|| l.clone()))
+    LANG_LABEL.with_borrow(|l| matches!(l.as_str(), "中" | "英" | "A" | "_A" | "Ａ" | "あ" | "カ" | "ｶ" | "가").then(|| l.clone()))
 }
 
 /// A click on that letter: a Japanese input method is turned on or off, any other goes between its script and Latin letters.
@@ -562,7 +563,7 @@ fn chinese_ime_mode_follows_conversion() {
 #[test]
 fn japanese_and_korean_modes_have_the_letters_of_their_input_methods() {
     let japanese = |open, conversion| japanese_mode(|command| Some(if command == IMC_GETOPENSTATUS { open } else { conversion }));
-    assert_eq!([0x19, 0x1b, 0x13, 0x18, 0x10].map(|mode| japanese(1, mode)), ["あ", "カ", "ｶ", "Ａ", "A"].map(Some));
+    assert_eq!([0x19, 0x1b, 0x13, 0x18, 0x10].map(|mode| japanese(1, mode)), ["あ", "カ", "ｶ", "Ａ", "_A"].map(Some));
     assert_eq!(japanese(0, 0x19), Some("A"));
     assert_eq!([1, 0].map(|mode| korean_mode(|_| Some(mode))), ["가", "A"].map(Some));
     assert_eq!((japanese_mode(|_| None), korean_mode(|_| None)), (None, None));

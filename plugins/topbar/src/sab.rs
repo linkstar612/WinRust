@@ -235,7 +235,7 @@ pub(super) unsafe fn paint(dc: HDC, cr: RECT, [f_txt, f_small, f_glyph, _]: [HFO
                 let mode = mode().unwrap_or_default();
                 if !paint_mode(dc, r, &mode) {
                     SelectObject(dc, mode_font());
-                    text(dc, &mode, r, p.text, DT_CENTER);
+                    text(dc, mode.trim_start_matches('_'), r, p.text, DT_CENTER);
                 }
             }
             LANG => {

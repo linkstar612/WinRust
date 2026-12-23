@@ -42,7 +42,7 @@ unsafe fn follow() {
     use windows_sys::Win32::System::{Registry::{HKEY_CURRENT_USER, KEY_READ, REG_NOTIFY_CHANGE_LAST_SET, REG_NOTIFY_CHANGE_NAME, RegNotifyChangeKeyValue, RegOpenKeyExW}, Threading::{CreateEventW, INFINITE, WaitForSingleObject}};
     let mut key = null_mut();
     while RegOpenKeyExW(HKEY_CURRENT_USER, wide(RECORD).as_ptr(), 0, KEY_READ, &mut key) != 0 {
-        std::thread::sleep(std::time::Duration::from_secs(60)); // a new account has none before its first program asks
+        std::thread::sleep(std::time::Duration::from_secs(5)); // a new account has none before its first program asks
     }
     let written = CreateEventW(null(), 0, 0, null());
     loop {

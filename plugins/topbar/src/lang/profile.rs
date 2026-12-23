@@ -97,7 +97,7 @@ const GOOGLE_JAPANESE: GUID = GUID::from_u128(0xd5a86fd5_5308_47ea_ad16_9c4eb160
 
 /// Where the file of Google Japanese Input's icon has the white letter it shows for a mode.
 fn picture(mode: &str) -> Option<i32> {
-    Some(match mode { "あ" => 1, "A" => 8, "カ" => 9, "Ａ" => 11, "ｶ" => 12, _ => return None })
+    Some(match mode { "あ" => 1, "A" => 8, "カ" => 9, "_A" => 10, "Ａ" => 11, "ｶ" => 12, _ => return None })
 }
 
 pub(super) unsafe fn update(layout: HKL) -> bool {
