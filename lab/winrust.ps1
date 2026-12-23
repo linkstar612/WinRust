@@ -6,9 +6,15 @@ param([Parameter(Mandatory)][string]$Exes, [string]$Style = 'startallback', [str
 . "$PSScriptRoot\desk.ps1"
 [Desk]::Resize(1920, 1080); Start-Sleep -Seconds 2
 . "$PSScriptRoot\look.ps1"
-$home2 = 'C:\WinRustLab\rust-explorer'; New-Item -ItemType Directory -Force $home2 | Out-Null; Copy-Item "$Exes\*.exe" $home2 -Force
+$home2 = "$env:ProgramFiles\rust-explorer"; New-Item -ItemType Directory -Force $home2 | Out-Null; Copy-Item "$Exes\*.exe" $home2 -Force
 New-Item -ItemType Directory -Force "$env:ProgramData\WinRust" | Out-Null
 Set-Content "$env:ProgramData\WinRust\style.txt" $Style -NoNewline
+# folders open in its own file manager, registered as WinRust's installer does it
+New-Item 'HKCU:\Software\rs-shell' -Force | Out-Null; New-ItemProperty 'HKCU:\Software\rs-shell' -Name ReplaceExplorer -Value 1 -PropertyType DWord -Force | Out-Null
+foreach ($k in 'Directory', 'Folder', 'Drive') {
+  $c = "HKCU:\Software\Classes\$k\shell\open\command"; New-Item $c -Force | Out-Null
+  Set-Item $c "`"$home2\rust-explorer.exe`" `"%1`""; New-ItemProperty $c -Name DelegateExecute -Value '' -PropertyType String -Force | Out-Null
+}
 New-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name AutoRestartShell -Value 0 -PropertyType DWord -Force | Out-Null
 Start-Process notepad.exe; Start-Process mspaint.exe -ErrorAction SilentlyContinue; Start-Sleep -Seconds 3
 $gone = 'explorer', 'StartMenuExperienceHost', 'SearchHost', 'ShellExperienceHost', 'ShellHost'

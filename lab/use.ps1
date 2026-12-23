@@ -2,7 +2,7 @@
 # come up.
 . "$PSScriptRoot\start.ps1"
 $script:good = 0; $script:tried = 0
-$script:shellOnly = 'topbar', 'topbar_fly', 'topbar_tip', 'topbar_preview', '#32768', 'Static', 'tooltips_class32'
+$script:shellOnly = 'topbar', 'topbar_fly', 'topbar_trayfly', 'topbar_tip', 'topbar_preview', '#32768', 'Static', 'tooltips_class32'
 function Get-Fresh($had) { [Desk]::All() | Where-Object { $_.Visible -and -not $_.Cloaked -and $had -notcontains $_.H -and $script:shellOnly -notcontains $_.Class -and $_.R.R - $_.R.L -gt 150 } }
 function Add-Result([string]$name, [bool]$ok, [double]$ms, [string]$what) {
   $script:tried++; if ($ok) { $script:good++ } else { Save-Picture "use-fail-$($name -replace '\W+', '-')" }
@@ -38,7 +38,7 @@ Use-Start 'Run' '\bRun$' { & $place 475 }
 Use-Start 'the bar, File Explorer' '^RustExplorer ' { [Desk]::Click(87, 1060, $false) } -NoStart
 foreach ($p in @('hidden icons', 1699), @('network', 1761), @('quick settings', 1793), @('clock', 1845), @('notifications', 1897)) {
   Close-Fly; Start-Sleep -Milliseconds 300; $w = [Diagnostics.Stopwatch]::StartNew(); [Desk]::Click($p[1], 1060, $false)
-  Add-Result "the bar, $($p[0])" ([bool](Wait-Until { [Desk]::Up('topbar_fly') } 4)) $w.Elapsed.TotalMilliseconds 'its panel'
+  Add-Result "the bar, $($p[0])" ([bool](Wait-Until { [Desk]::Up('topbar_fly') -or [Desk]::Up('topbar_trayfly') } 4)) $w.Elapsed.TotalMilliseconds 'its panel'
 }
 Close-Fly; Open-Start; [Desk]::Key(0x1B); Add-Result 'Escape closes Start' ([bool](Wait-Until { -not [Desk]::Up('topbar_fly') } 3)) 0 'closed'
 "USE $script:good of $script:tried"
