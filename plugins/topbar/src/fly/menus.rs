@@ -73,7 +73,87 @@ pub fn menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items:
     MCLOSE.set(None);
     MKEYS.set((String::new(), Vec::new()));
     MENU_X.set(cx); // center x along a horizontal bar, center y along a side bar
+    if classic::on() && !vert() {
+        unsafe {
+            let mut at: POINT = zeroed();
+            GetCursorPos(&mut at);
+            MENU_AT.set((at.x, at.y));
+            PostMessageW(crate::BAR.load(Relaxed) as HWND, crate::POP_MENU, 0, 0); // once the caller has given its letters
+        }
+        return;
+    }
     toggle(Kind::Menu);
+}
+
+/// The menu just asked for in the StartAllBack look, as a popup: a button's list over its button, any other at the pointer, or
+/// where the keyboard asked for it.
+pub(crate) unsafe fn pop_menu(bar: HWND) {
+    let (items, head, pick) = (MITEMS.take(), MHEAD.take(), MPICK.take());
+    let (keys, (x, y)) = (MKEYS.take().1, MENU_AT.get());
+    MCLOSE.take();
+    MHEAD_ACT.take();
+    let (mut whole, mut pid): (RECT, u32) = (zeroed(), 0);
+    GetWindowRect(bar, &mut whole);
+    let under = GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT);
+    GetWindowThreadProcessId(under, &mut pid);
+    let ours = pid == std::process::id();
+    let mut there: RECT = zeroed();
+    if ours && GetWindowRect(under, &mut there) != 0 && there.bottom - there.top <= whole.bottom - whole.top {
+        whole = there; // the bar of another monitor
+    }
+    let list = head.is_some_and(|h| h.1.is_empty()); // an app's own icon at its head: the menu of its button
+    let at = if list {
+        POINT { x: MENU_X.get() - sc(cascade::LIST_W) / 2, y: whole.top - sc(8) }
+    } else if ours {
+        POINT { x, y }
+    } else {
+        POINT { x: MENU_X.get(), y: (whole.top + whole.bottom) / 2 }
+    };
+    if let (Some(i), Some(pick)) = (cascade::pop(bar, at, &items, &keys, list), pick) {
+        pick(i);
+    }
+}
+
+/// What a popup of the StartAllBack look asks the window it belongs to: the bar.
+pub(crate) unsafe fn popup_message(msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+    cascade::message(msg, wp, lp)
+}
+
+pub(crate) use cascade::pinned_folders;
+
+/// Where a right click asked for the bar's menu: StartAllBack puts entries of the clock and of the tray over the bar's own.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Spot { Bar, Tray, Clock }
+
+/// StartAllBack's menu of the bar. With Shift, or once the user has arranged the menu, WinRust's own rows are there instead.
+pub(crate) fn look_menu(x: i32, spot: Spot) {
+    let mut v: Vec<(MItem, fn())> = vec![];
+    if spot == Spot::Clock {
+        v.push((MItem::new(t!("Настройка даты и времени", "Adjust date/time", ja: "日付/時刻の調整", pt: "Ajustar data/hora", zh: "调整日期/时间", tw: "調整日期/時間")), || {
+            let _ = Command::new("control.exe").arg("timedate.cpl").creation_flags(NO_WINDOW).spawn();
+        }));
+    }
+    if spot != Spot::Bar {
+        v.push((MItem::new(t!("Настроить значки уведомлений", "Customize notification icons", ja: "通知アイコンのカスタマイズ", pt: "Personalizar ícones de notificação", zh: "自定义通知图标", tw: "自訂通知圖示")), || unsafe { crate::choose_shown() }));
+    }
+    let gap = |it: MItem| if spot == Spot::Bar { it } else { it.sep() };
+    v.push((gap(MItem::new(bar_menu_label(crate::barmenu::Item::ShowDesktop, 0))), || winrust_common::desktop::toggle()));
+    v.push((MItem::new(bar_menu_label(crate::barmenu::Item::TaskMgr, 0)).sep(), || unsafe {
+        open(&wide(&format!(r"{}\System32\taskmgr.exe", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()))));
+    }));
+    v.push((MItem::new(bar_menu_label(crate::barmenu::Item::Lock, 0)).sep().on(crate::arrange::locked()), || crate::arrange::set_locked(!crate::arrange::locked())));
+    v.push((MItem::new(properties()), || unsafe { crate::bar_settings() }));
+    let (items, acts): (Vec<_>, Vec<_>) = v.into_iter().unzip();
+    menu(x, None, items, move |i| if let Some(act) = acts.get(i) { act() });
+}
+
+pub(crate) fn properties() -> &'static str {
+    t!("Свойства", "Properties", ja: "プロパティ", pt: "Propriedades", zh: "属性", tw: "內容", uk: "Властивості")
+}
+
+/// Whether a right click shows StartAllBack's rows instead of WinRust's: in that look, without Shift.
+pub(crate) fn look_rows() -> bool {
+    classic::on() && !vert() && unsafe { GetKeyState(VK_SHIFT as i32) } >= 0
 }
 
 pub(super) fn pick_menu(i: usize) {
@@ -102,6 +182,11 @@ pub(super) fn menu_head_rect(w: i32) -> RECT {
 pub(super) fn close_box(w: i32, t: i32, b: i32) -> RECT {
     let s = (b - t - 8).clamp(14, 28);
     r(w - 12 - s, (t + b - s) / 2, w - 12, (t + b + s) / 2)
+}
+
+/// The letters of a menu of the StartAllBack look: like Windows' own it does not show them.
+pub(crate) fn menu_letters(keys: Vec<&'static str>) {
+    MKEYS.set((String::new(), keys));
 }
 
 /// Letters that pick an item of the menu just opened, by its index ("" = none, two letters = typed one after the other).
@@ -198,6 +283,9 @@ pub(crate) fn bar_menu_hint(i: crate::barmenu::Item) -> &'static str {
 /// lock) are new rows of the same menu. The last arrangement offers its undo first, like Windows 10's menu does.
 pub fn context_menu(x: i32) {
     use crate::barmenu::Item as B;
+    if look_rows() && !crate::barmenu::file().exists() {
+        return look_menu(x, Spot::Bar);
+    }
     let op = i18n::style::bar_opacity();
     let mut items: Vec<MItem> = Vec::new();
     let mut ids: Vec<Option<B>> = Vec::new();
@@ -374,6 +462,19 @@ pub(super) fn output_title() -> &'static str {
     t!("Вывод звука", "Audio output", ja: "音声出力", pt: "Saída de áudio", zh: "音频输出", tw: "音訊輸出", uk: "Вивід звуку")
 }
 
+/// StartAllBack's menu of the speaker: Windows' sound pages, and between them what the sound comes out of.
+fn sound_menu(devices: Vec<winrust_common::audio::Dev>) {
+    use winrust_common::audio;
+    let mut items = vec![MItem::new(t!("Параметры звука", "Open Sound settings", ja: "サウンドの設定を開く", pt: "Abrir Configurações de som", zh: "打开声音设置", tw: "開啟音效設定"))];
+    items.extend(output_items(&devices).into_iter().enumerate().map(|(i, it)| if i == 0 { it.sep() } else { it }));
+    items.push(MItem::new(t!("Звуки", "Sounds", ja: "サウンド", pt: "Sons", zh: "声音", tw: "音效", uk: "Звуки")).sep());
+    menu(0, None, items, move |i| match i.checked_sub(1).map(|k| devices.get(k)) {
+        None => unsafe { open(&wide("ms-settings:sound")) },
+        Some(Some(dev)) => _ = audio::set_default(&dev.id),
+        Some(None) => _ = Command::new("control.exe").arg("mmsys.cpl").creation_flags(NO_WINDOW).spawn(),
+    });
+}
+
 pub(super) fn output_items(devices: &[winrust_common::audio::Dev]) -> Vec<MItem> {
     devices.iter().enumerate().map(|(i, dev)| {
         // Prefix duplicates so the number survives truncation on a narrow menu.
@@ -391,6 +492,9 @@ pub(super) fn output_items(devices: &[winrust_common::audio::Dev]) -> Vec<MItem>
 pub(crate) unsafe fn output_menu(back: bool) {
     use winrust_common::audio;
     let devices = audio::devices(false);
+    if !back && look_rows() {
+        return sound_menu(devices);
+    }
     if devices.is_empty() {
         let msg = t!("Нет доступных устройств вывода", "No audio outputs available", ja: "使用可能な出力デバイスがありません", pt: "Nenhuma saída disponível", zh: "没有可用的音频输出设备", tw: "沒有可用的音訊輸出裝置", uk: "Немає доступних пристроїв виведення");
         MessageBoxW(FH.get(), wide(msg).as_ptr(), wide(output_title()).as_ptr(), MB_OK | MB_ICONINFORMATION);

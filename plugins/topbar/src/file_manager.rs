@@ -36,6 +36,11 @@ pub(super) unsafe fn is_alias(link: Option<&[u16]>, exe: &str, args: &str, id: &
         || (windows_explorer(exe) && link.is_none_or(|lnk| link_path(lnk).is_some_and(|p| windows_explorer(&p)))))
 }
 
+/// Whether a button of the bar is File Explorer's: Windows' own or that of what took its place.
+pub(super) fn button(pin: Option<usize>, exe: &str) -> bool {
+    windows_explorer(exe) || pin.is_some_and(|p| PINS.with_borrow(|v| v.get(p).is_some_and(|x| x.file_manager || x.aumid.eq_ignore_ascii_case(EXPLORER_AUMID) || windows_explorer(&x.target))))
+}
+
 pub(super) unsafe fn link_path(lnk: &[u16]) -> Option<String> {
     let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
     link.cast::<IPersistFile>().ok()?.Load(PCWSTR(lnk.as_ptr()), STGM(0)).ok()?;

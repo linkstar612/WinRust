@@ -779,11 +779,13 @@ pub struct MItem {
     pub sep: bool,
     pub close: bool, // a window's row: a × on hover (and a middle click) closes that window only (#401)
     pub head: bool,  // a section caption (a jump list's "Tasks"): small dim text, not clickable
+    pub glyph: &'static str, // the StartAllBack look: drawn where the icon goes when there is none
+    pub nest: u8,    // that look: 1 opens the rows after it that have 2, as a further menu
 }
 
 impl MItem {
     pub fn new(label: impl Into<String>) -> Self {
-        MItem { icon: null_mut(), label: label.into(), hint: "".into(), on: false, danger: false, sep: false, close: false, head: false }
+        MItem { icon: null_mut(), label: label.into(), hint: "".into(), on: false, danger: false, sep: false, close: false, head: false, glyph: "", nest: 0 }
     }
     pub fn head(label: impl Into<String>) -> Self {
         MItem { head: true, ..MItem::new(label) }
@@ -808,6 +810,10 @@ impl MItem {
         self.sep = true;
         self
     }
+    pub fn nest(mut self, nest: u8) -> Self {
+        self.nest = nest;
+        self
+    }
 }
 
 type Pick = Box<dyn FnOnce(usize)>;
@@ -819,6 +825,7 @@ thread_local! {
     static MPICK: RefCell<Option<Pick>> = const { RefCell::new(None) };
     static MCLOSE: RefCell<Option<Pick>> = const { RefCell::new(None) }; // gets the index of a closable row whose × was clicked
     static MKEYS: RefCell<(String, Vec<&'static str>)> = const { RefCell::new((String::new(), Vec::new())) };
+    static MENU_AT: Cell<(i32, i32)> = const { Cell::new((0, 0)) }; // the pointer when a menu of the StartAllBack look was asked for
 }
 const MW: i32 = 272; // menu width
 const MROW: i32 = 38;

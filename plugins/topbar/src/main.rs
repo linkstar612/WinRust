@@ -240,6 +240,7 @@ static HOST_HWND: AtomicIsize = AtomicIsize::new(0); // our Shell_TrayWnd host, 
 static CLOSING: AtomicBool = AtomicBool::new(false); // close_bar handoff to Explorer is in progress
 const WIN_NUM: u32 = WM_APP + 15; // posted by the keyboard hook: Win+1..9 (wp 0..8) = the n-th button of the bar
 const WIN_X: u32 = WM_APP + 17; // posted by the keyboard hook: Win+X = our power-user menu (start_menu)
+pub(crate) const POP_MENU: u32 = WM_APP + 63; // posted by fly::menu in the StartAllBack look: the menu it holds comes up
 pub(crate) const FOCUS_WIN: u32 = WM_APP + 44; // posted by fly::focus_when_shown: bring window wp to the front
 const TOAST: u32 = WM_APP + 20; // posted by notif::poll: new notifications wait in notif::FRESH
 const NEXT_LANG: u32 = WM_APP + 16; // posted by the keyboard hook: Win+Space with no explorer (wp 1 = Shift held: previous layout)
@@ -665,6 +666,16 @@ unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Option<ToggleP
         MODE if left => next_mode(),
         MODE => lang_menu(BAR.load(Relaxed) as HWND),
         WIFI_I if left => fly::toggle_click(fly::Kind::Quick),
+        WIFI_I if fly::look_rows() => {
+            let items = vec![
+                fly::MItem::new(t!("Сетевые подключения", "Network Connections", ja: "ネットワーク接続", pt: "Conexões de Rede", zh: "网络连接", tw: "網路連線")),
+                fly::MItem::new(t!("Параметры сети и Интернета", "Network and Internet settings", ja: "ネットワークとインターネットの設定", pt: "Configurações de Rede e Internet", zh: "网络和 Internet 设置", tw: "網路和網際網路設定")),
+            ];
+            fly::widen_next_menu(-10);
+            fly::menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), WIFI_I), None, items, |i| {
+                if i == 0 { let _ = Command::new("control.exe").arg("ncpa.cpl").creation_flags(NO_WINDOW).spawn(); } else { open(&wide("ms-settings:network")); }
+            });
+        }
         WIFI_I => match net_right_click(quick::has_wifi()) {
             NetRightClick::WifiFlyout => fly::toggle_click(fly::Kind::Wifi),
             NetRightClick::SettingsMenu => {
@@ -682,8 +693,10 @@ unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Option<ToggleP
             fly::close_now();
             fly::output_menu(false);
         }
+        BAT_I if !left && !mid && fly::look_rows() => fly::look_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), BAT_I), fly::Spot::Tray),
         VOL_I | BAT_I | DEV_I => fly::toggle_click(fly::Kind::Quick),
         CLOCK | BELL if left => fly::toggle_click(fly::Kind::Cal), // the notifications are under the calendar
+        CLOCK | BELL if !mid && fly::look_rows() => fly::look_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), CLOCK), fly::Spot::Clock),
         CLOCK => clock_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), CLOCK)), // right click: date and time and notifications (#126)
         SHOWDESK if left => winrust_common::desktop::toggle(),
         POW_R | POW_S | POW_H if left => power_click(h),
@@ -709,6 +722,8 @@ unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Option<ToggleP
             if slot == 0 {
                 if left {
                     fly_toggle();
+                } else if !mid && fly::look_rows() {
+                    fly::look_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), TAPP), fly::Spot::Tray);
                 } else if !mid {
                     choose_shown(); // right-click / two-finger tap: manage which icons stay on the bar
                 }
@@ -954,6 +969,7 @@ fn tray_flashing(ix: usize) -> bool {
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if let Some(r) = fly::popup_message(msg, wp, lp) { return r; }
     if msg == SNIP && matches!(wp, 0 | 1 | 3 | 6) { clip::hint::dismiss(); }
     if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) { drop_target::bar_press(msg == WM_LBUTTONDOWN); } // a held click of our own is no file drag
     if msg == i18n::shortcuts::msg() {
@@ -1148,6 +1164,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WIN_ARROW => win_arrow(wp, lp == 1),
         WIN_MIN => min_windows(wp),
         WIN_X => start_menu(tip_cx(&bar_layout(hwnd), 0)),
+        POP_MENU => fly::pop_menu(hwnd),
         FOCUS_WIN if IsWindow(wp as HWND) != 0 => {
             bring(wp as HWND);
             SetForegroundWindow(wp as HWND);

@@ -274,20 +274,14 @@ pub(crate) unsafe fn place_click(hw: HWND, j: usize) {
     }
 }
 
-/// A text as part of an address.
-fn encoded(s: &str) -> String {
-    s.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
-}
-
-/// "See more results": a search for what is typed in a folder window, Windows' own or the file manager's that took its place. Windows
-/// shows its results as a folder, and with folders registered to another file manager it ends in an error box.
+/// "See more results": a search for what is typed in a folder window, Windows' own or the file manager's that took its place.
 pub(crate) unsafe fn more() {
     let q = QUERY.with_borrow(|q| q.trim().to_string());
     close();
     if crate::i18n::file_manager().is_some_and(|exe| crate::i18n::launch::executable_args(&exe, &["--search", &q])) {
         return;
     }
-    cascade::open_item(&format!("search-ms:query={}&", encoded(&q)));
+    cascade::open_search(&q);
 }
 
 pub(crate) const TIP_TIMER: usize = 61;
@@ -652,7 +646,6 @@ mod tests {
         assert_eq!(edges(search_rect(H)), (12, 968, 249, 992));
         assert_eq!(edges(more_rect(H)), (8, 928, 253, 952));
         assert_eq!(edges(line(row(6, 0), (24, 3), 16)), (32, 141, 240, 157)); // its name, on the reference's px
-        assert_eq!(encoded("a b&c"), "a%20b%26c");
     }
 
     #[test]

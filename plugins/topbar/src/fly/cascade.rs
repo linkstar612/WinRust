@@ -1,5 +1,6 @@
-//! What is in a place of the StartAllBack look's Start, as a menu that opens beside it, and the power menu beside Sign out.
-//! Windows' own popup menus, each row drawn here. A folder is read when its menu opens, an icon when its row is drawn.
+//! The menus of the StartAllBack look: what is in a place of its Start, beside it, the power menu beside Sign out, what a right click
+//! on the bar opens and the lists of its buttons. Windows' own popup menus, each row drawn here. A folder is read when its menu opens,
+//! an icon when its row is drawn.
 
 use super::*;
 use windows_sys::Win32::Graphics::Gdi::{ExcludeClipRect, GetWindowDC};
@@ -7,10 +8,10 @@ use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT, ODS_SELECTED, ODT_MENU};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DestroyMenu, EndMenu, EnumThreadWindows, GetMenuItemInfoW, HMENU, MENUINFO, MENUITEMINFOW, MF_GRAYED, MF_OWNERDRAW, MF_POPUP, MF_SEPARATOR, MIIM_DATA, MIM_BACKGROUND,
+    AppendMenuW, CreatePopupMenu, DestroyMenu, EndMenu, EnumThreadWindows, GetMenuItemCount, GetMenuItemInfoW, HMENU, MENUINFO, MENUITEMINFOW, MF_GRAYED, MF_OWNERDRAW, MF_POPUP, MF_SEPARATOR, MIIM_DATA, MIM_BACKGROUND,
     MIM_STYLE, MN_GETHMENU, MNS_NOCHECK, SM_CXMENUCHECK,
-    MSGF_MENU, SetMenuInfo, SetWindowsHookExW, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_NOANIMATION, TPM_RETURNCMD, TPM_TOPALIGN, TrackPopupMenuEx, UnhookWindowsHookEx, WH_MSGFILTER, WM_INITMENUPOPUP,
-    WM_LBUTTONDBLCLK, WM_MEASUREITEM, WM_MENUSELECT,
+    MNC_EXECUTE, MSGF_MENU, SetMenuInfo, SetWindowsHookExW, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_NOANIMATION, TPM_RETURNCMD, TPM_TOPALIGN, TrackPopupMenuEx, UnhookWindowsHookEx, WH_MSGFILTER, WM_INITMENUPOPUP,
+    WM_LBUTTONDBLCLK, WM_MEASUREITEM, WM_MENUCHAR, WM_MENUSELECT,
 };
 
 /// What a menu shows.
@@ -20,9 +21,32 @@ pub(super) enum Of {
     Power,
 }
 
-const ROW: i32 = 22;
-const SEP: i32 = 8;
-const PAD: i32 = 1; // over the first and under the last row, next to the 3 px of the menu's own edge
+/// How a menu is drawn, in px, read off StartAllBack's.
+struct Look {
+    row: i32,
+    sep: i32, // the room a line between two groups has
+    pad: i32, // over the first and under the last row, next to the 3 px of the menu's own edge
+    text: i32, // where the names start
+    more: i32, // the width beside the longest name
+    wide: i32, // the width of the whole menu, 0: as the names need
+    ground: u32,
+    lit: (u32, i32, i32, i32), // the row under the pointer: its color, how far that keeps from the sides and from the other rows, its corners
+    line: (u32, i32, i32), // its color, how far it keeps from the sides, where in its room it is
+    rim: Option<u32>, // a line along the menu's edge
+}
+
+const fn gray(v: u8) -> u32 {
+    i18n::style::rgb(v, v, v)
+}
+
+/// Beside a place of Start.
+const START: Look = Look { row: 22, sep: 8, pad: 1, text: 25, more: 51, wide: 0, ground: gray(0), lit: (gray(36), 2, 0, 6), line: (gray(20), 1, 3), rim: Some(gray(37)) };
+/// Of a right click.
+const CLICK: Look = Look { row: 28, sep: 7, pad: 1, text: 32, more: 88, wide: 0, ground: gray(44), lit: (gray(65), 1, 1, 4), line: (gray(64), 8, 3), rim: Some(gray(75)) };
+/// Of a button on the bar.
+const LIST: Look = Look { row: 28, sep: 10, pad: 2, text: 27, more: 0, wide: LIST_W, ground: gray(0), lit: (gray(31), 3, 1, 3), line: (gray(30), 0, 5), rim: None };
+pub(super) const LIST_W: i32 = 246;
+const CAPTION: i32 = 20; // of a group in a button's list
 const MOST: usize = 400; // rows of one folder
 
 #[derive(Default)]
@@ -36,6 +60,11 @@ struct Row {
     menu: bool, // it opens a further menu
     act: Option<Act>,
     icon: Cell<Option<isize>>,
+    lent: isize, // an icon that is not this menu's to destroy
+    on: bool, // with a check mark
+    caption: bool, // names the rows under it
+    key: &'static str, // the letter that picks it
+    pick: Option<usize>, // what `pop` gives back for it
 }
 
 thread_local! {
@@ -43,6 +72,8 @@ thread_local! {
     static UNREAD: RefCell<Vec<(isize, String)>> = const { RefCell::new(Vec::new()) }; // menus whose folder was not read yet
     static AT: Cell<usize> = const { Cell::new(usize::MAX) }; // the row under the pointer
     static TWICE: Cell<Option<usize>> = const { Cell::new(None) }; // the folder row that was double-clicked
+    static LOOK: Cell<&'static Look> = const { Cell::new(&START) };
+    static GROUND: Cell<isize> = const { Cell::new(0) }; // the brush of that look's ground
     static FONTS: Cell<[HFONT; 3]> = const { Cell::new([null_mut(); 3]) }; // text, glyphs, arrows; null while no menu is open
 }
 
@@ -69,11 +100,53 @@ struct Found {
     folder: bool,
 }
 
+/// One of the names the shell has for an item.
+unsafe fn called(item: &windows::Win32::UI::Shell::IShellItem, kind: windows::Win32::UI::Shell::SIGDN) -> Option<String> {
+    let p = item.GetDisplayName(kind).ok()?;
+    let s = p.to_string().unwrap_or_default();
+    windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _));
+    Some(s)
+}
+
+/// The folders pinned in Explorer, as the list of its button shows them: name, path and small icon.
+pub(crate) unsafe fn pinned_folders() -> Vec<(String, String, HICON)> {
+    use windows::{
+        core::{Interface, w},
+        Win32::{
+            Foundation::PROPERTYKEY,
+            UI::Shell::{BHID_EnumItems, IEnumShellItems, IShellItem, IShellItem2, PropertiesSystem::PSGetPropertyKeyFromName, SHCreateItemFromParsingName, SIGDN_FILESYSPATH, SIGDN_NORMALDISPLAY},
+        },
+    };
+    thread_local! { static ICONS: RefCell<HashMap<String, isize>> = RefCell::new(HashMap::new()); }
+    let mut pinned = PROPERTYKEY::default();
+    if PSGetPropertyKeyFromName(w!("System.Home.IsPinned"), &mut pinned).is_err() {
+        return vec![];
+    }
+    let Ok(home) = SHCreateItemFromParsingName::<_, _, IShellItem>(w!("shell:::{679f85cb-0220-4080-b29b-5540cc05aab6}"), None) else { return vec![] };
+    let Ok(en) = home.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) else { return vec![] };
+    let mut v = vec![];
+    while v.len() < 13 { // as many as Explorer's list has room for
+        let (mut items, mut got) = ([None], 0u32);
+        if en.Next(&mut items, Some(&mut got)).is_err() || got == 0 {
+            break;
+        }
+        let Some(it) = items[0].take() else { break };
+        if !it.cast::<IShellItem2>().and_then(|i| i.GetBool(&pinned)).is_ok_and(|on| on.as_bool()) {
+            continue;
+        }
+        if let (Some(name), Some(path)) = (called(&it, SIGDN_NORMALDISPLAY), called(&it, SIGDN_FILESYSPATH)) {
+            let icon = ICONS.with_borrow_mut(|m| *m.entry(path.clone()).or_insert_with(|| crate::item_icon(&path, sc(16)) as isize));
+            v.push((name, path, icon as HICON));
+        }
+    }
+    v
+}
+
 /// What is in a folder: its folders first, then the rest, each by name.
 unsafe fn read(dir: &str) -> Vec<Found> {
     use windows::Win32::{
-        System::{Com::CoTaskMemFree, SystemServices::{SFGAO_FILESYSTEM, SFGAO_FOLDER, SFGAO_HIDDEN, SFGAO_STREAM}},
-        UI::Shell::{BHID_EnumItems, IEnumShellItems, IShellItem, SHCreateItemFromParsingName, SIGDN, SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_NORMALDISPLAY},
+        System::{SystemServices::{SFGAO_FILESYSTEM, SFGAO_FOLDER, SFGAO_HIDDEN, SFGAO_STREAM}},
+        UI::Shell::{BHID_EnumItems, IEnumShellItems, IShellItem, SHCreateItemFromParsingName, SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_NORMALDISPLAY},
     };
     let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(windows::core::PCWSTR(wide(dir).as_ptr()), None) else { return vec![] };
     let Ok(en) = item.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) else { return vec![] };
@@ -84,28 +157,19 @@ unsafe fn read(dir: &str) -> Vec<Found> {
             break;
         }
         let Some(it) = items[0].take() else { break };
-        let name = |k: SIGDN| {
-            it.GetDisplayName(k).ok().map(|p| {
-                let s = p.to_string().unwrap_or_default();
-                CoTaskMemFree(Some(p.0 as *const _));
-                s
-            })
-        };
         let is = it.GetAttributes(SFGAO_FOLDER | SFGAO_STREAM | SFGAO_FILESYSTEM | SFGAO_HIDDEN).map_or(0, |a| a.0);
         if is & SFGAO_HIDDEN.0 != 0 {
             continue;
         }
         // some pages of the Control Panel are not for this edition of Windows: those have no name, only their address
-        if let (Some(name), Some(path)) = (name(SIGDN_NORMALDISPLAY).filter(|n| !n.starts_with("::{")), name(SIGDN_DESKTOPABSOLUTEPARSING)) {
+        if let (Some(name), Some(path)) = (called(&it, SIGDN_NORMALDISPLAY).filter(|n| !n.starts_with("::{")), called(&it, SIGDN_DESKTOPABSOLUTEPARSING)) {
             let path = address(path);
             // a zip file is a folder to the shell, and a file (a stream) as well
             v.push(Found { name, path, folder: is & SFGAO_FOLDER.0 != 0 && is & SFGAO_STREAM.0 == 0 && is & SFGAO_FILESYSTEM.0 != 0 });
         }
     }
     // Windows 11 leaves this page out of its Control Panel, StartAllBack puts it back in
-    if dir.eq_ignore_ascii_case(CONTROL_PANEL) && let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(windows::core::PCWSTR(wide(PERSONALIZATION).as_ptr()), None) && let Ok(p) = item.GetDisplayName(SIGDN_NORMALDISPLAY) {
-        let name = p.to_string().unwrap_or_default();
-        CoTaskMemFree(Some(p.0 as *const _));
+    if dir.eq_ignore_ascii_case(CONTROL_PANEL) && let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(windows::core::PCWSTR(wide(PERSONALIZATION).as_ptr()), None) && let Some(name) = called(&item, SIGDN_NORMALDISPLAY) {
         if v.iter().all(|f| f.name != name) {
             v.push(Found { name, path: PERSONALIZATION.into(), folder: false });
         }
@@ -133,8 +197,7 @@ fn sort(v: &mut [Found]) {
 }
 
 unsafe fn set_look(menu: HMENU) {
-    // a stock brush: it needs no deleting, and the menus here lie on the style's black
-    let info = MENUINFO { cbSize: size_of::<MENUINFO>() as u32, fMask: MIM_BACKGROUND | MIM_STYLE, dwStyle: MNS_NOCHECK, hbrBack: GetStockObject(BLACK_BRUSH) as _, ..zeroed() };
+    let info = MENUINFO { cbSize: size_of::<MENUINFO>() as u32, fMask: MIM_BACKGROUND | MIM_STYLE, dwStyle: MNS_NOCHECK, hbrBack: GROUND.get() as _, ..zeroed() };
     SetMenuInfo(menu, &info);
 }
 
@@ -146,14 +209,27 @@ unsafe fn add(menu: HMENU, row: Row) {
         UNREAD.with_borrow_mut(|u| u.push((m as isize, row.path.clone())));
         m
     });
+    let dead = if row.caption { MF_GRAYED } else { 0 };
     let k = ROWS.with_borrow_mut(|v| {
         v.push(row);
         v.len() - 1
     });
     match sub {
         Some(m) => AppendMenuW(menu, MF_OWNERDRAW | MF_POPUP, m as usize, k as *const u16),
-        None => AppendMenuW(menu, MF_OWNERDRAW, k + 1, k as *const u16),
+        None => AppendMenuW(menu, MF_OWNERDRAW | dead, k + 1, k as *const u16),
     };
+}
+
+/// A row that opens a further menu, which the caller fills.
+unsafe fn add_menu(menu: HMENU, row: Row) -> HMENU {
+    let m = CreatePopupMenu();
+    set_look(m);
+    let k = ROWS.with_borrow_mut(|v| {
+        v.push(Row { menu: true, ..row });
+        v.len() - 1
+    });
+    AppendMenuW(menu, MF_OWNERDRAW | MF_POPUP, m as usize, k as *const u16);
+    m
 }
 
 /// A line between two groups of rows, or the room at a menu's end. As separators the arrow keys pass over them.
@@ -225,42 +301,16 @@ unsafe fn add_power(menu: HMENU) {
 
 /// Shows the menu beside `rc` (client px of `hw`) and does what was picked. Returns when the menu is gone.
 pub(super) unsafe fn run(hw: HWND, rc: RECT, of: Of) {
-    if !FONTS.get()[0].is_null() {
-        return; // one at a time
-    }
-    dark();
-    let (face, gface) = (wide(ui_face()), wide(winrust_common::style::icon_face()));
-    let font = |f: &[u16], px: i32| CreateFontW(-sc(px), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, f.as_ptr());
-    FONTS.set([font(&face, 12), font(&gface, 16), font(&gface, 13)]);
-    AT.set(usize::MAX);
-    TWICE.set(None);
-    let menu = CreatePopupMenu();
-    set_look(menu);
     let up = matches!(of, Of::Power);
-    match &of {
-        Of::Folder(dir, deeper) => add_folder(menu, dir, *deeper),
-        Of::Settings => add_settings(menu),
-        Of::Power => add_power(menu),
-    }
     // it covers the last px of the row; its first row is level with it, or its last one with the button's
     let mut at = POINT { x: rc.right - 1, y: if up { rc.bottom + 1 } else { rc.top - 1 } };
     ClientToScreen(hw, &mut at);
-    let hook = SetWindowsHookExW(WH_MSGFILTER, Some(filter), null_mut(), GetCurrentThreadId());
-    let id = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NOANIMATION | TPM_LEFTALIGN | if up { TPM_BOTTOMALIGN } else { TPM_TOPALIGN }, at.x, at.y, hw, null());
-    UnhookWindowsHookEx(hook);
-    DestroyMenu(menu); // the further ones with it
-    for f in FONTS.replace([null_mut(); 3]) {
-        DeleteObject(f);
-    }
-    UNREAD.with_borrow_mut(Vec::clear);
-    let mut rows = ROWS.take();
-    for row in &rows {
-        if let Some(ic) = row.icon.get().filter(|ic| *ic != 0) {
-            DestroyIcon(ic as HICON);
-        }
-    }
-    let Some(k) = TWICE.take().or((id > 0).then(|| id as usize - 1)).filter(|k| *k < rows.len()) else { return };
-    let row = rows.swap_remove(k);
+    let row = track(hw, at, up, &START, |menu| match &of {
+        Of::Folder(dir, deeper) => add_folder(menu, dir, *deeper),
+        Of::Settings => add_settings(menu),
+        Of::Power => add_power(menu),
+    });
+    let Some(row) = row else { return };
     if let Some(a) = row.act {
         run_act(a, zeroed(), 0);
         if FH.get() == hw {
@@ -275,12 +325,90 @@ pub(super) unsafe fn run(hw: HWND, rc: RECT, of: Of) {
     }
 }
 
+/// The menu of a right click on the bar, or the list of one of its buttons, with its lower left corner at `at`. Returns which of
+/// `items` was picked, once the menu is gone.
+pub(super) unsafe fn pop(bar: HWND, at: POINT, items: &[MItem], keys: &[&'static str], list: bool) -> Option<usize> {
+    let before = GetForegroundWindow();
+    winrust_common::fg::force(bar); // or a click beside the menu does not close it
+    let row = track(bar, at, true, if list { &LIST } else { &CLICK }, |menu| {
+        add_line(menu, true);
+        let mut inner = None;
+        for (i, it) in items.iter().enumerate() {
+            let into = if it.nest == 2 { inner.unwrap_or(menu) } else { menu };
+            if it.sep {
+                add_line(into, false);
+            }
+            let row = Row { label: it.label.clone(), glyph: it.glyph, lent: it.icon as isize, on: it.on, caption: it.head, key: keys.get(i).copied().unwrap_or(""), pick: Some(i), ..Row::default() };
+            if it.nest == 1 {
+                let m = add_menu(menu, row);
+                add_line(m, true);
+                inner = Some(m);
+            } else {
+                add(into, row);
+            }
+        }
+        for m in [Some(menu), inner].into_iter().flatten() {
+            add_line(m, true);
+        }
+    });
+    if row.is_none() && GetForegroundWindow() == bar {
+        SetForegroundWindow(before);
+    }
+    row.and_then(|r| r.pick)
+}
+
+/// Shows a menu that `fill` puts together, with a corner at `at`: the lower left one (`up`) or the upper left. The picked row.
+unsafe fn track(hw: HWND, at: POINT, up: bool, look: &'static Look, fill: impl FnOnce(HMENU)) -> Option<Row> {
+    if !FONTS.get()[0].is_null() {
+        return None; // one at a time
+    }
+    dark();
+    LOOK.set(look);
+    GROUND.set(CreateSolidBrush(look.ground) as isize);
+    let (face, gface) = (wide(ui_face()), wide(winrust_common::style::icon_face()));
+    let font = |f: &[u16], px: i32| CreateFontW(-sc(px), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, f.as_ptr());
+    FONTS.set([font(&face, 12), font(&gface, 16), font(&gface, 13)]);
+    AT.set(usize::MAX);
+    TWICE.set(None);
+    let menu = CreatePopupMenu();
+    set_look(menu);
+    fill(menu);
+    let hook = SetWindowsHookExW(WH_MSGFILTER, Some(filter), null_mut(), GetCurrentThreadId());
+    let id = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NOANIMATION | TPM_LEFTALIGN | if up { TPM_BOTTOMALIGN } else { TPM_TOPALIGN }, at.x, at.y, hw, null());
+    UnhookWindowsHookEx(hook);
+    DestroyMenu(menu); // the further ones with it
+    DeleteObject(GROUND.replace(0) as _);
+    for f in FONTS.replace([null_mut(); 3]) {
+        DeleteObject(f);
+    }
+    UNREAD.with_borrow_mut(Vec::clear);
+    let mut rows = ROWS.take();
+    for row in &rows {
+        if let Some(ic) = row.icon.get().filter(|ic| *ic != 0) {
+            DestroyIcon(ic as HICON);
+        }
+    }
+    let k = TWICE.take().or((id > 0).then(|| id as usize - 1)).filter(|k| *k < rows.len())?;
+    Some(rows.swap_remove(k))
+}
+
+/// A search in Explorer's window. Its address needs a place to search in: without one Explorer shows Documents when it is not the shell.
+pub(super) unsafe fn open_search(q: &str) {
+    let at = std::env::var("USERPROFILE").unwrap_or_default();
+    let _ = Command::new(i18n::launch::system_program("explorer.exe")).arg(format!("search-ms:query={}&crumb=location:{at}&", encoded(q))).spawn();
+}
+
+/// A text as part of an address.
+fn encoded(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
 /// Opens what a row stands for: a file, a folder or a settings page as the bar opens it, an item only the shell knows (a
 /// page of the Control Panel) by its place in the shell. Where that is a folder it opens in Explorer's window: another file manager
 /// registered for folders is given a path, and it has none.
 pub(super) unsafe fn open_item(path: &str) {
     use windows::Win32::{System::SystemServices::SFGAO_FOLDER, UI::Shell::{ILFree, IShellItem, SHCreateItemFromParsingName, SHGetIDListFromObject}};
-    if !path.starts_with("::") && !path.starts_with("search-ms:") {
+    if !path.starts_with("::") {
         return open(&wide(path));
     }
     let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(windows::core::PCWSTR(wide(path).as_ptr()), None) else { return };
@@ -326,6 +454,17 @@ pub(super) unsafe fn message(msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT
             }
             Some(0)
         }
+        WM_MENUCHAR if lp != 0 => {
+            let (menu, typed) = (lp as HMENU, char::from_u32((wp & 0xffff) as u32)?.to_ascii_lowercase());
+            for at in 0..GetMenuItemCount(menu).max(0) {
+                let mut mi: MENUITEMINFOW = zeroed();
+                (mi.cbSize, mi.fMask) = (size_of::<MENUITEMINFOW>() as u32, MIIM_DATA);
+                if GetMenuItemInfoW(menu, at as u32, 1, &mut mi) != 0 && ROWS.with_borrow(|v| v.get(mi.dwItemData).is_some_and(|r| r.key.starts_with(typed))) {
+                    return Some(((MNC_EXECUTE as LRESULT) << 16) | at as LRESULT);
+                }
+            }
+            None
+        }
         WM_MENUSELECT => {
             let (item, flags) = ((wp & 0xffff) as u32, (wp >> 16) as u32 & 0xffff);
             let mut mi: MENUITEMINFOW = zeroed();
@@ -339,14 +478,17 @@ pub(super) unsafe fn message(msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT
             if m.CtlType != ODT_MENU {
                 return None;
             }
-            let (label, pad) = ROWS.with_borrow(|v| v.get(m.itemData).map(|r| (r.label.clone(), r.pad))).unwrap_or_default();
+            let (label, pad, caption) = ROWS.with_borrow(|v| v.get(m.itemData).map(|r| (r.label.clone(), r.pad, r.caption))).unwrap_or_default();
+            let look = LOOK.get();
             let dc = GetDC(null_mut());
             let old = SelectObject(dc, FONTS.get()[0]);
             let w = crate::soft::measure(dc, &label, 0, DT_SINGLELINE | DT_NOPREFIX).0;
             SelectObject(dc, old);
             ReleaseDC(null_mut(), dc);
             let extra = GetSystemMetrics(SM_CXMENUCHECK) - 1; // Windows adds this to a row that draws itself
-            (m.itemWidth, m.itemHeight) = ((w.min(sc(320)) + sc(51) - extra) as u32, sc(if pad { PAD } else if label.is_empty() { SEP } else { ROW }) as u32);
+            let w = if look.wide > 0 { sc(look.wide - 6) } else { w.min(sc(320)) + sc(look.more + if look.row == CLICK.row { MENU_ADD.get().1 } else { 0 }) };
+            let h = if pad { look.pad } else if label.is_empty() { look.sep } else if caption { CAPTION } else { look.row };
+            (m.itemWidth, m.itemHeight) = ((w - extra) as u32, sc(h) as u32);
             Some(1)
         }
         WM_DRAWITEM if lp != 0 => {
@@ -378,7 +520,7 @@ unsafe fn window_of(menu: HMENU) -> HWND {
     find.1
 }
 
-/// The menu's edge, 3 px Windows draws itself around the rows: black, with a dark line along it that has round corners.
+/// The menu's edge, 3 px Windows draws itself around the rows: the menu's ground, with a line along it that has round corners.
 unsafe fn edge(menu: HMENU) {
     let win = window_of(menu);
     if win.is_null() {
@@ -392,9 +534,12 @@ unsafe fn edge(menu: HMENU) {
     let dc = GetWindowDC(win);
     ExcludeClipRect(dc, x, y, x + rows.right, y + rows.bottom);
     let whole = RECT { left: 0, top: 0, right: w, bottom: h };
-    fill(dc, whole, pal().bg, 0);
-    fill(dc, whole, i18n::style::rgb(37, 37, 37), sc(8));
-    fill(dc, RECT { left: 1, top: 1, right: w - 1, bottom: h - 1 }, pal().bg, sc(6));
+    let look = LOOK.get();
+    fill(dc, whole, look.ground, 0);
+    if let Some(rim) = look.rim {
+        fill(dc, whole, rim, sc(8));
+        fill(dc, RECT { left: 1, top: 1, right: w - 1, bottom: h - 1 }, look.ground, sc(6));
+    }
     ReleaseDC(win, dc);
 }
 
@@ -416,25 +561,39 @@ unsafe fn draw(d: &DRAWITEMSTRUCT) {
 }
 
 unsafe fn draw_row(dc: HDC, rc: RECT, d: &DRAWITEMSTRUCT) {
-    let (p, [f_txt, f_glyph, f_arrow]) = (pal(), FONTS.get());
-    fill(dc, rc, p.bg, 0);
+    let (p, [f_txt, f_glyph, f_arrow], look) = (pal(), FONTS.get(), LOOK.get());
+    fill(dc, rc, look.ground, 0);
     ROWS.with_borrow(|rows| {
         let Some(row) = rows.get(d.itemData) else { return };
         if row.label.is_empty() {
             if !row.pad {
-                let y = (rc.top + rc.bottom - 1) / 2;
-                fill(dc, RECT { left: rc.left + sc(1), top: y, right: rc.right - sc(1), bottom: y + 1 }, i18n::style::rgb(20, 20, 20), 0);
+                let (color, side, at) = look.line;
+                fill(dc, RECT { left: rc.left + sc(side), top: rc.top + sc(at), right: rc.right - sc(side), bottom: rc.top + sc(at) + 1 }, color, 0);
             }
             return;
         }
-        let dead = row.path.is_empty() && row.glyph.is_empty();
+        if row.caption {
+            SetBkMode(dc, TRANSPARENT as i32);
+            let old = SelectObject(dc, f_txt);
+            text(dc, &row.label, RECT { left: rc.left + sc(5), right: rc.right - sc(5), ..rc }, p.text, DT_LEFT);
+            SelectObject(dc, old);
+            return;
+        }
+        let dead = row.path.is_empty() && row.glyph.is_empty() && row.pick.is_none();
         if d.itemState & ODS_SELECTED != 0 && !dead {
-            fill(dc, RECT { left: rc.left + sc(2), right: rc.right - sc(2), ..rc }, i18n::style::rgb(36, 36, 36), sc(6));
+            let (color, side, level, round) = look.lit;
+            fill(dc, RECT { left: rc.left + sc(side), top: rc.top + sc(level), right: rc.right - sc(side), bottom: rc.bottom - sc(level) }, color, sc(round));
         }
         SetBkMode(dc, TRANSPARENT as i32);
         let old = SelectObject(dc, f_glyph);
-        let box_ = RECT { left: rc.left + sc(3), right: rc.left + sc(21), ..rc };
-        if !row.glyph.is_empty() {
+        let to = sc(look.text - START.text); // how much further in than in Start's menus things are
+        let box_ = RECT { left: rc.left + sc(3) + to, right: rc.left + sc(21) + to, ..rc };
+        if row.on {
+            SelectObject(dc, f_arrow);
+            text(dc, "\u{E73E}", RECT { left: rc.left + sc(10), right: rc.left + sc(26), ..rc }, p.text, DT_LEFT);
+        } else if row.lent != 0 {
+            crate::mac::draw_icon(dc, row.lent as HICON, (rc.left + sc(4) + to) as f32, ((rc.top + rc.bottom - sc(16)) / 2) as f32, sc(16) as f32, 0.0);
+        } else if !row.glyph.is_empty() {
             text(dc, row.glyph, box_, if row.tint != 0 { row.tint } else { p.text }, DT_CENTER);
         } else if !row.path.is_empty() {
             let ic = row.icon.get().unwrap_or_else(|| icon_of(&row.path));
@@ -444,10 +603,11 @@ unsafe fn draw_row(dc: HDC, rc: RECT, d: &DRAWITEMSTRUCT) {
             }
         }
         SelectObject(dc, f_txt);
-        text(dc, &row.label, RECT { left: rc.left + sc(25), right: rc.right - sc(20), ..rc }, if dead { p.dim } else { p.text }, DT_LEFT);
+        text(dc, &row.label, RECT { left: rc.left + sc(look.text), right: rc.right - sc(if look.wide > 0 { 8 } else { 20 }), ..rc }, if dead { p.dim } else { p.text }, DT_LEFT);
         if row.menu {
             SelectObject(dc, f_arrow);
-            text(dc, "\u{E76C}", RECT { left: rc.right - sc(16), top: rc.top + sc(4), right: rc.right - sc(1), bottom: rc.top + sc(17) }, p.text, DT_LEFT);
+            let (right, top) = (rc.right - to, rc.top + sc((look.row - START.row) / 2));
+            text(dc, "\u{E76C}", RECT { left: right - sc(16), top: top + sc(4), right: right - sc(1), bottom: top + sc(17) }, p.text, DT_LEFT);
         }
         SelectObject(dc, old);
     });
@@ -484,6 +644,11 @@ mod tests {
         for place in [r"C:\Users\me\Documents\a.txt", r"\\server\share\a.txt", PERSONALIZATION, r"::{21EC2020-3AEA-1069-A2DD-08002B30309D}\::{D20EA4E1-3957-11D2-A40B-0C5020524153}"] {
             assert_eq!(address(place.into()), place);
         }
+    }
+
+    #[test]
+    fn a_search_keeps_what_was_typed() {
+        assert_eq!(encoded("a b&c"), "a%20b%26c");
     }
 
     #[test]

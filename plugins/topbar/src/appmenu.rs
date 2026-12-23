@@ -182,6 +182,32 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
             items.push((fly::MItem::new(t!("Завершить процесс", "End process", ja: "プロセスを終了", pt: "Finalizar processo", zh: "结束进程", es: "Finalizar proceso", de: "Prozess beenden", fr: "Terminer le processus", tr: "İşlemi sonlandır", tw: "結束處理程序", uk: "Завершити процес")).danger(), A::Kill));
         }
     }
+    if fly::look_rows() {
+        // as StartAllBack's list: what the app offers itself, then the app by its name, its pin, and its windows' close
+        items.retain(|x| matches!(x.1, A::Jump(_) | A::Caption | A::Open | A::Pin | A::Close));
+        let mut name = if lnk.is_empty() { mac::real_name(&exe, wins.first().copied().unwrap_or(null_mut()), "") } else { name.clone() };
+        if file_manager::button(pin, &exe) {
+            name = tool("shell:MyComputerFolder").0;
+            let mut pinned = vec![(fly::MItem::head(t!("Закреплено", "Pinned", ja: "固定済み", pt: "Fixado", zh: "已固定", tw: "已釘選", uk: "Закріплено")), A::Caption)];
+            for (name, path, icon) in fly::pinned_folders() {
+                pinned.push((fly::MItem { icon, ..fly::MItem::new(name) }, A::Jump(jumps.len())));
+                jumps.push((path, String::new()));
+            }
+            if pinned.len() > 1 {
+                items.splice(0..0, pinned);
+            }
+        }
+        let offers = items.iter().any(|x| matches!(x.1, A::Jump(_)));
+        for (it, a) in &mut items {
+            match a {
+                A::Open => (it.label, it.icon, it.sep) = (if name.is_empty() { stem.clone() } else { name.clone() }, icon, offers),
+                A::Pin if pin.is_some() => (it.label, it.glyph) = (t!("Открепить от панели задач", "Unpin from taskbar", ja: "タスク バーからピン留めを外す", pt: "Desafixar da barra de tarefas", zh: "从任务栏取消固定", tw: "從工作列取消釘選").into(), "\u{E77A}"),
+                A::Pin => (it.label, it.glyph) = (t!("Закрепить на панели задач", "Pin to taskbar", ja: "タスク バーにピン留めする", pt: "Fixar na barra de tarefas", zh: "固定到任务栏", tw: "釘選到工作列").into(), "\u{E718}"),
+                A::Close => (it.sep, it.glyph) = (false, "\u{E8BB}"),
+                _ => {}
+            }
+        }
+    }
     let acts: Vec<A> = items.iter().map(|x| x.1).collect();
     let rows: Vec<Option<HWND>> = acts.iter().map(|a| if let A::Win(w) = *a { Some(w) } else { None }).collect();
     let items = items.into_iter().map(|x| x.0).collect();
