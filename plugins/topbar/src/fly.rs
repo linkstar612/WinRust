@@ -2244,9 +2244,9 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     SCROLL.set(if up { SCROLL.get().saturating_sub(st) } else { (SCROLL.get() + st).min(scroll_max()) });
                     InvalidateRect(hw, null(), 0);
                 } else if crate::two_pane() && !(OPEN_PIN_GROUP.get().is_some() && QUERY.with_borrow(|q| q.is_empty())) {
-                    let max_y = win7_max_scroll();
+                    let (max_y, step) = (win7_max_scroll(), win7::wheel_step());
                     let cur = SCROLL_Y.get();
-                    SCROLL_Y.set(if up { (cur - WHEEL_STEP).max(0) } else { (cur + WHEEL_STEP).min(max_y) });
+                    SCROLL_Y.set(if up { (cur - step).max(0) } else { (cur + step).min(max_y) });
                     clear_tile_glide();
                     InvalidateRect(hw, null(), 0);
                 } else if OPEN_PIN_GROUP.get().is_some() {

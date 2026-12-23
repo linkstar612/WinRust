@@ -67,8 +67,15 @@ fn rows_bottom(h: i32) -> i32 { if classic::on() { return classic::rows_bottom(h
 /// Logical height of the list area: the rows the left column shows at once.
 pub(crate) fn rows_avail(h: i32) -> i32 { (rows_bottom(h) - list_top()).max(0) }
 
-/// Largest scroll offset in logical px for `rows` rows at the panel height `h`.
-pub(crate) fn max_scroll(h: i32, rows: usize) -> i32 { (rows as i32 * list_row() - rows_avail(h)).max(0) }
+/// Largest scroll offset in logical px for `rows` rows at the panel height `h`. StartAllBack's list moves by whole rows, so it
+/// ends with a little room under the last one.
+pub(crate) fn max_scroll(h: i32, rows: usize) -> i32 {
+    let (over, row) = ((rows as i32 * list_row() - rows_avail(h)).max(0), list_row());
+    if classic::on() { (over + row - 1) / row * row } else { over }
+}
+
+/// How far one notch of the wheel moves the list: three rows there too, as everywhere in Windows.
+pub(crate) fn wheel_step() -> i32 { if classic::on() { 3 * list_row() } else { WHEEL_STEP } }
 
 /// The right column's x (physical px).
 fn right_x() -> i32 { sc(MARGIN + LEFT_W + GAP) }

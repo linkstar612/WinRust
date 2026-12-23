@@ -60,10 +60,13 @@ fn typed() -> bool {
     QUERY.with_borrow(|q| !q.is_empty())
 }
 
-/// Each opening starts on the pinned programs, or on all of them when none is pinned.
+/// Each opening starts on the pinned programs, or on all of them when none is pinned, and with every folder closed.
 pub(crate) fn opened() {
     PROGRAMS.set(lock_pins().items.is_empty());
     OPENED.set(None);
+    if !std::mem::take(&mut *lock_open_group()).is_empty() {
+        OPEN_GROUP_GEN.set(OPEN_GROUP_GEN.get().wrapping_add(1));
+    }
 }
 
 pub(crate) fn turn_page() {
