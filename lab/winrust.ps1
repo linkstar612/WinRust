@@ -12,6 +12,7 @@ if ($Tray) { . "$PSScriptRoot\input.ps1"; Add-Languages }
 $home2 = "$env:ProgramFiles\rust-explorer"; New-Item -ItemType Directory -Force $home2 | Out-Null; Copy-Item "$Exes\*.exe" $home2 -Force
 New-Item -ItemType Directory -Force "$env:ProgramData\WinRust" | Out-Null
 Set-Content "$env:ProgramData\WinRust\style.txt" $Style -NoNewline
+if ($Clicks) { Set-Content "$env:APPDATA\topbar-lock.txt" '1' -NoNewline } # a new account's Windows has its taskbar locked: the menu's check mark
 # folders open in its own file manager, registered as WinRust's installer does it
 New-Item 'HKCU:\Software\rs-shell' -Force | Out-Null; New-ItemProperty 'HKCU:\Software\rs-shell' -Name ReplaceExplorer -Value 1 -PropertyType DWord -Force | Out-Null
 if ($Ribbon) { Add-StartAllBack; New-ItemProperty 'HKCU:\Software\rs-shell' -Name ExplorerFolders -Value 1 -PropertyType DWord -Force | Out-Null }

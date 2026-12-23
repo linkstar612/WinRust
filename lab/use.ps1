@@ -45,6 +45,9 @@ foreach ($p in @('hidden icons', 1699), @('network', 1761), @('quick settings', 
 }
 # right clicks: on Start, on the bar, on the clock, and on Notepad's button; the menus stand on the pointer, a list 8 px over the bar
 $right = { param($x, $rowX, $rowY) [Desk]::Click($x, 1060, $true); Start-Sleep -Milliseconds 900; [Desk]::Click($rowX, $rowY, $false) }
+# inside Start the menu's upper left corner is at the pointer
+Use-Start "right click on Start's folder, Open" '7-Zip' { [Desk]::Click(100, 572, $true); Start-Sleep -Milliseconds 700; [Desk]::Click(140, 619, $false) }
+Use-Start "right click on Documents, Properties" 'Documents Properties' { [Desk]::Click(360, 131, $true); Start-Sleep -Milliseconds 700; [Desk]::Click(400, 202, $false) }
 Use-Start 'right click on Start, Run' '\bRun$' { & $right 28 120 951 } -NoStart
 Use-Start 'right click on Start, Computer Management' 'Computer Management' { & $right 28 120 748 } -NoStart
 Use-Start 'right click on the bar, Properties' '.' { & $right 1200 1260 1042 } -NoStart

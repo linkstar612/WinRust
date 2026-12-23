@@ -68,6 +68,7 @@ public static class Desk {
   }
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   public static void Close(IntPtr h) { PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); }
+  public static void Tell(string cls, uint m) { foreach (var w in All()) if (w.Class == cls) { PostMessage(w.H, m, IntPtr.Zero, IntPtr.Zero); return; } }
   // Presses the Windows key, or clicks the Start button when `x` is given (WinRust's hooks pass scripted keys on to Windows), and returns
   // the ms until a window of class `cls` taller than `minH` is on screen (-1: never in 5 s).
   [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
@@ -93,11 +94,20 @@ public static class Desk {
   [DllImport("msvcrt.dll", CallingConvention = CallingConvention.Cdecl)] static extern int memcmp(IntPtr a, IntPtr b, UIntPtr n);
   // Clicks at (x, y) and watches the screen above the bar for `watch` ms: the ms until it changed for the first and for the last time.
   public static double[] WatchClick(int x, int y, int watch) {
+    SetCursorPos(x, y); System.Threading.Thread.Sleep(500);
+    return Watch(() => { mouse_event(2u, 0, 0, 0, UIntPtr.Zero); mouse_event(4u, 0, 0, 0, UIntPtr.Zero); }, watch);
+  }
+  // The same for a program or a folder that is opened the way the shell does it.
+  public static double[] WatchOpen(string file, string args, int watch) {
+    System.Threading.Thread.Sleep(500);
+    return Watch(() => System.Threading.ThreadPool.QueueUserWorkItem(o => Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = true })), watch);
+  }
+  static double[] Watch(Action act, int watch) {
     int w = GetSystemMetrics(0), h = GetSystemMetrics(1) - 40; var bi = new BMI { size = 40, w = w, h = -h, planes = 1, bits = 32 };
     var screen = GetDC(IntPtr.Zero); var dc = new[] { CreateCompatibleDC(screen), CreateCompatibleDC(screen) }; var bits = new IntPtr[2]; var bmp = new IntPtr[2]; var old = new IntPtr[2];
     for (int i = 0; i < 2; i++) { bmp[i] = CreateDIBSection(dc[i], ref bi, 0, out bits[i], IntPtr.Zero, 0); old[i] = SelectObject(dc[i], bmp[i]); }
-    SetCursorPos(x, y); System.Threading.Thread.Sleep(500); BitBlt(dc[0], 0, 0, w, h, screen, 0, 0, 0xCC0020);
-    double first = -1, last = -1; int k = 1; var sw = Stopwatch.StartNew(); mouse_event(2u, 0, 0, 0, UIntPtr.Zero); mouse_event(4u, 0, 0, 0, UIntPtr.Zero);
+    BitBlt(dc[0], 0, 0, w, h, screen, 0, 0, 0xCC0020);
+    double first = -1, last = -1; int k = 1; var sw = Stopwatch.StartNew(); act();
     while (sw.ElapsedMilliseconds < watch) {
       BitBlt(dc[k], 0, 0, w, h, screen, 0, 0, 0xCC0020); var t = sw.Elapsed.TotalMilliseconds;
       if (memcmp(bits[0], bits[1], (UIntPtr)(uint)(w * h * 4)) != 0) { if (first < 0) first = t; last = t; }

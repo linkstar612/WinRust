@@ -9,8 +9,10 @@ function Save-Clicks([scriptblock]$openStart) {
     if ($k[2]) { & $rest $k[2] $k[3] 1000; Save-Picture "c-$($k[0])-open" }
     & $away
   }
-  [Desk]::Click(1850, 420, $false); [Desk]::Key(0x5B, 0x58); Start-Sleep -Milliseconds 1500; Save-Picture 'c-winx'; Show-Windows 'Win+X' $null; & $away
-  foreach ($k in @('row', 100, 122), @('folder', 100, 572), @('place', 360, 131)) {
+  [Desk]::Click(1850, 420, $false); [Desk]::Key(0x5B, 0x58); Start-Sleep -Milliseconds 1500
+  if (-not [Desk]::Up('#32768')) { [Desk]::Tell('topbar', 0x8011); Start-Sleep -Milliseconds 1000 } # WinRust's bar takes Win+X from a real keyboard only: what its hook sends
+  Save-Picture 'c-winx'; Show-Windows 'Win+X' $null; & $away
+  foreach ($k in @('row', 100, 122), @('program', 100, 287), @('folder', 100, 572), @('place', 360, 131)) {
     & $openStart; [Desk]::Click($k[1], $k[2], $true); Start-Sleep -Milliseconds 1500; Save-Picture "c-start-$($k[0])"; & $away
   }
   foreach ($k in @('hidden', 1697), @('network', 1761), @('quick', 1793), @('clock', 1845), @('bell', 1897)) {
