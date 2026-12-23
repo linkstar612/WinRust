@@ -1,0 +1,20 @@
+{
+  "strings": { "OrbBitmap": "C:\\Program Files\\StartAllBack\\Orbs\\w8logo.svg", "AlterStyle": "", "TaskbarStyle": "" },
+  "dwords": {
+    "WelcomeShown": 3, "FrameStyle": 1, "SysTrayStyle": 1, "BottomDetails": 0, "Start_LargeAllAppsIcons": 0, "AllProgramsFlyout": 0,
+    "StartMetroAppsFolder": 2, "Start_SortOverride": 0, "Start_NotifyNewApps": 0, "Start_AutoCascade": 0, "Start_AskCortana": 0,
+    "HideUserFrame": 0, "Start_RightPaneIcons": 2, "Start_ShowUser": 2, "Start_ShowMyDocs": 2, "Start_ShowMyPics": 2,
+    "Start_ShowMyMusic": 2, "Start_ShowVideos": 2, "Start_ShowDownloads": 2, "Start_ShowSkyDrive": 0, "StartMenuFavorites": 0,
+    "Start_ShowRecentDocs": 0, "Start_ShowNetPlaces": 0, "Start_ShowNetConn": 0, "Start_ShowMyComputer": 0, "Start_ShowControlPanel": 2,
+    "Start_ShowPCSettings": 2, "Start_AdminToolsRoot": 2, "Start_ShowPrinters": 1, "Start_ShowSetProgramAccessAndDefaults": 0,
+    "Start_ShowTerminal": 1, "Start_ShowCommandPrompt": 1, "Start_ShowRun": 1, "NavBarGlass": 1, "Start_MinMFU": 27, "SettingsVersion": 6,
+    "TaskbarOneSegment": 0, "TaskbarCenterIcons": 0, "TaskbarTranslucentEffect": 0, "SysTraySpacierIcons": 2, "TaskbarControlCenter": 1,
+    "StartMenuAlpha": 255, "TaskbarColor": 0, "StartMenuColor": 0, "TaskbarLargerIcons": 1, "TaskbarSpacierIcons": 0,
+    "Start_LargeMFUIcons": 1, "Start_LargeSearchIcons": 0, "FatTaskbar": 0
+  },
+  "advanced": { "TaskbarAl": 0, "TaskbarSmallIcons": 0, "ShowTaskViewButton": 0, "TaskbarMn": 0, "TaskbarDa": 0, "TaskbarAnimations": 0, "Start_TrackProgs": 0, "Start_TrackDocs": 0, "HideFileExt": 0, "Hidden": 1 },
+  "personalize": { "ColorPrevalence": 0, "EnableTransparency": 0, "AppsUseLightTheme": 0, "SystemUsesLightTheme": 0 },
+  "accentPalette": [223,222,220,0,166,165,161,0,104,101,98,0,76,74,72,0,65,63,61,0,39,37,36,0,16,13,13,0,16,124,16,0],
+  "accentColorMenu": 4282927692,
+  "startColorMenu": 4282203969
+}

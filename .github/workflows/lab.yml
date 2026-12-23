@@ -1,0 +1,47 @@
+# The bench of the startallback branch: builds the shell parts, then pictures and weighs both shells on a throwaway machine.
+name: lab
+on:
+  push:
+    branches: [startallback]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: lab-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  reference:
+    if: contains(github.event.head_commit.message, '[ref]') || github.event_name == 'workflow_dispatch'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stock Explorer, then StartAllBack
+        shell: powershell
+        run: |
+          $env:LAB_OUT = "$env:RUNNER_TEMP\lab"
+          powershell -NoProfile -ExecutionPolicy Bypass -File lab\reference.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: reference, path: '${{ runner.temp }}/lab', retention-days: 2 }
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            plugins/rust-search
+      - name: Test and build the shell parts
+        shell: bash
+        run: |
+          set -e
+          cargo test --release -p winrust-common -p topbar --bin topbar --lib 2>&1 | tail -40
+          cargo build --release -p topbar -p reshell -p rust-explorer -p rs-shell
+          cargo build --release --manifest-path plugins/rust-search/Cargo.toml
+          mkdir -p out && cp target/release/{topbar,reshell,rust-explorer,rs-shell}.exe plugins/rust-search/target/release/{rs,rs-launcher}.exe out/
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with: { name: exes, path: out, retention-days: 2 }
