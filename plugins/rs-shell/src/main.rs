@@ -582,9 +582,9 @@ fn start_app_runtime() {
     log(&format!("ShellAppRuntime spawn -> {:?}", quiet(runtime).spawn().map(|p| p.id())));
 }
 
-/// Gives the user Explorer back (with a normal, not elevated, token: the shell must never run elevated).
-/// Hands the session to Explorer. Our desktop goes first: Explorer becomes the shell only where there is no desktop yet, beside ours it
-/// opened a folder window and the session was left without a taskbar.
+/// Gives the user Explorer back (with a normal, not elevated, token: the shell must never run elevated). Our desktop goes
+/// first: Explorer becomes the shell only where there is no desktop yet; beside ours it opened a folder window and the
+/// session was left without a taskbar.
 fn start_shell_explorer() {
     let desktop = unsafe { FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr()) };
     if end_owner(desktop) { log("our desktop ended for explorer"); }

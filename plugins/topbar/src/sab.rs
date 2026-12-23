@@ -181,7 +181,7 @@ pub(super) unsafe fn paint(dc: HDC, cr: RECT, [f_txt, f_small, f_glyph, _]: [HFO
     });
     widgets::paint(dc, l.wid.0, 0, h);
     argus::place_tray(l.sys.0, l.sys.1, 0, h);
-    paint_power(dc, &l, hot, f_glyph, &cell);
+    paint_power(dc, &l, hot, f_glyph, cell);
 
     // the volume, the network, the language and quick settings, a cell each
     for (id, x, w) in cells(&l) {
