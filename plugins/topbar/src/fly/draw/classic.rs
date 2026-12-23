@@ -138,7 +138,7 @@ fn out_rects(h: i32) -> (RECT, RECT) {
     (r(OUT.0, h - 36, OUT.1, h - 12), r(OUT.1, h - 36, OUT.2, h - 12))
 }
 
-pub(crate) fn hits(w: i32, h: i32) -> Vec<(RECT, Act)> {
+pub(in crate::fly) fn hits(w: i32, h: i32) -> Vec<(RECT, Act)> {
     let mut v = vec![];
     let (pins, all) = rows();
     let sy = SCROLL_Y.get();

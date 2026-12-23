@@ -1,7 +1,7 @@
-# One phase: stock Explorer (-Phase stock), Explorer with StartAllBack set up like lab\sab-settings.json (-Phase sab), or
-# close pictures of that setup's menus and highlights (-Phase details).
+# One phase: stock Explorer (-Phase stock), Explorer with StartAllBack set up like lab\sab-settings.json (-Phase sab),
+# close pictures of that setup's menus and highlights (-Phase details), or only its weight, idle and after use (-Phase weigh).
 # Pictures and weights go to LAB_OUT.
-param([ValidateSet('stock', 'sab', 'details')][string]$Phase = 'sab')
+param([ValidateSet('stock', 'sab', 'details', 'weigh')][string]$Phase = 'sab')
 . "$PSScriptRoot\desk.ps1"
 [Desk]::Resize(1920, 1080); Start-Sleep -Seconds 3
 "session: $((Get-Process -Id $PID).SessionId), user $env:USERNAME, os $([Environment]::OSVersion.Version)"
@@ -31,6 +31,10 @@ Restart-Explorer
 $top = 28 # the Start panel's first pixel row on a 1080 px screen; its left edge is at x 8
 function Open-Start { if (-not [Desk]::Up('DV2ControlHost')) { [void][Desk]::TimeStart('DV2ControlHost', 200) }; Start-Sleep -Milliseconds 600 }
 function Close-Start { foreach ($i in 1..4) { if (-not [Desk]::Up('DV2ControlHost')) { return }; [Desk]::Key(0x1B); [void](Wait-Until { -not [Desk]::Up('DV2ControlHost') } 1) } }
+if ($Phase -eq 'weigh') {
+  Weigh-Shell 'startallback' $script:shellNames { param($d) Start-Process explorer.exe $d } { [Desk]::TimeStart('DV2ControlHost', 200); Start-Sleep -Milliseconds 500; Close-Start; Start-Sleep -Milliseconds 300 }
+  'REFERENCE-EXIT 0'; exit 0
+}
 if ($Phase -eq 'details') {
   $docs = [Environment]::GetFolderPath('MyDocuments')
   foreach ($n in 'Alpha', 'Beta') { New-Item -ItemType Directory -Force "$docs\$n" | Out-Null; Set-Content "$docs\$n\inside.txt" 'x' }

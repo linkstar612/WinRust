@@ -1115,7 +1115,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
         }
         WM_TIMER if wp == LANG_TIMER => {
-            refresh_lang();
+            if lang_due() {
+                refresh_lang();
+            }
             drop_target::poll(); // a drag held over a button of an elevated bar (no drop target there) brings its window forward
         }
         LANG_READY => lang_ready(hwnd),

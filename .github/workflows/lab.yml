@@ -1,6 +1,7 @@
 # The bench of the startallback branch: builds the shell parts, then pictures and weighs each shell on a throwaway machine.
 # Independent parts run at the same time. A commit message with [ref] runs the stock and StartAllBack phases too,
-# [details] on the lab-ref branch only the close pictures of StartAllBack's menus.
+# [details] on the lab-ref branch only the close pictures of StartAllBack's menus. [weigh]: only the weights, idle and after
+# use, of StartAllBack and of the startallback look, on three machines each.
 name: lab
 on:
   push:
@@ -14,13 +15,14 @@ concurrency:
   cancel-in-progress: true
 jobs:
   reference:
-    if: contains(github.event.head_commit.message, '[ref]') || contains(github.event.head_commit.message, '[details]')
+    if: contains(github.event.head_commit.message, '[ref]') || contains(github.event.head_commit.message, '[details]') || contains(github.event.head_commit.message, '[weigh]')
     runs-on: windows-2025
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        phase: ${{ fromJSON(contains(github.event.head_commit.message, '[details]') && '["details"]' || '["stock","sab"]') }}
+        phase: ${{ fromJSON(contains(github.event.head_commit.message, '[details]') && '["details"]' || contains(github.event.head_commit.message, '[weigh]') && '["weigh"]' || '["stock","sab"]') }}
+        machine: ${{ fromJSON(contains(github.event.head_commit.message, '[weigh]') && '[1,2,3]' || '[1]') }}
     steps:
       - uses: actions/checkout@v4
       - name: Picture and weigh
@@ -30,7 +32,7 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File lab\reference.ps1 -Phase ${{ matrix.phase }}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: 'ref-${{ matrix.phase }}', path: '${{ runner.temp }}/lab', retention-days: 2 }
+        with: { name: 'ref-${{ matrix.phase }}-${{ matrix.machine }}', path: '${{ runner.temp }}/lab', retention-days: 2 }
   stockshell: # unchanged WinRust, from the first run of this bench
     if: contains(github.event.head_commit.message, '[stockshell]')
     runs-on: windows-2025
@@ -59,7 +61,7 @@ jobs:
       fail-fast: false
       matrix:
         # [check]: only whether it compiles. [search]: rust-search is built too; without it the bench takes it from its first run
-        part: ${{ fromJSON(contains(github.event.head_commit.message, '[check]') && '["check"]' || contains(github.event.head_commit.message, '[search]') && '["test","bar","search"]' || '["test","bar"]') }}
+        part: ${{ fromJSON(contains(github.event.head_commit.message, '[check]') && '["check"]' || contains(github.event.head_commit.message, '[search]') && '["bar","search"]' || '["bar"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
@@ -75,7 +77,6 @@ jobs:
           mkdir -p out
           case ${{ matrix.part }} in
             check) cargo check --release -p topbar --all-targets 2>&1 | tail -150 ;;
-            test) cargo test --release -p winrust-common -p topbar 2>&1 | tail -60 ;;
             bar) cargo build --release -p topbar -p reshell -p rust-explorer -p rs-shell 2>&1 | tail -60
                  cp target/release/{topbar,reshell,rust-explorer,rs-shell}.exe out/ ;;
             search) cargo build --release --manifest-path plugins/rust-search/Cargo.toml 2>&1 | tail -30
@@ -85,11 +86,34 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: matrix.part == 'bar' || matrix.part == 'search'
         with: { name: 'exes-${{ matrix.part }}', path: out, retention-days: 2 }
+  test: # beside the build, so that the pictures do not wait for it; debug builds and warnings as errors, like scripts/check.ps1
+    if: github.ref == 'refs/heads/startallback' || github.ref == 'refs/heads/lab-check'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [clippy, test]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with: { key: '${{ matrix.part }}' }
+      - shell: bash
+        run: |
+          set -o pipefail
+          case ${{ matrix.part }} in
+            clippy) cargo clippy -p winrust-common -p topbar -p rs-shell --all-targets -- -D warnings 2>&1 | tail -120 ;;
+            test) cargo test -p winrust-common -p topbar -p rs-shell 2>&1 | grep -vE "^test .* ok$|^ *(Compiling|Downloaded|Downloading)" | tail -120 ;;
+          esac
   winrust:
     needs: build
     if: ${{ !cancelled() && github.ref == 'refs/heads/startallback' && !contains(github.event.head_commit.message, '[check]') }}
     runs-on: windows-2025
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: ${{ fromJSON(contains(github.event.head_commit.message, '[weigh]') && '[1,2,3]' || '[1]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -100,7 +124,7 @@ jobs:
         run: |
           if (-not (Test-Path exes\rs.exe)) { gh run download 51210125917 -R $env:GITHUB_REPOSITORY -n exes -D first; Copy-Item first\rs*.exe exes }
           $env:LAB_OUT = "$env:RUNNER_TEMP\lab"
-          powershell -NoProfile -ExecutionPolicy Bypass -File lab\winrust.ps1 -Exes exes
+          powershell -NoProfile -ExecutionPolicy Bypass -File lab\winrust.ps1 -Exes exes ${{ contains(github.event.head_commit.message, '[weigh]') && '-Weigh' || '' }}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: winrust, path: '${{ runner.temp }}/lab', retention-days: 2 }
+        with: { name: 'winrust-${{ matrix.machine }}', path: '${{ runner.temp }}/lab', retention-days: 2 }

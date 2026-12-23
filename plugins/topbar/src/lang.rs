@@ -419,6 +419,15 @@ pub(crate) unsafe fn stop() {
     LANG_WORK.lock().unwrap().take();
 }
 
+/// Whether this tick of the 80 ms timer looks at the language. Only a Chinese input method changes its mode without a change of layout or
+/// focus: there every tick counts. Elsewhere every fifth does: a look wakes a worker, waits for its reply and asks the text services.
+pub(crate) unsafe fn lang_due() -> bool {
+    thread_local! { static TICK: Cell<u8> = const { Cell::new(0) }; }
+    let tick = (TICK.get() + 1) % 5;
+    TICK.set(tick);
+    tick == 0 || GetKeyboardLayout(GetWindowThreadProcessId(lang_target(), null_mut())) as usize & 0x3ff == LANG_CHINESE as usize
+}
+
 pub(crate) unsafe fn refresh_lang() {
     if LANG_BUSY.swap(true, Relaxed) {
         return;

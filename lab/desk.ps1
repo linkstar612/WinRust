@@ -124,6 +124,21 @@ function Measure-Folders([string]$label, [string[]]$names, [scriptblock]$open) {
   $new | ForEach-Object { [Desk]::Close($_.H) }; Start-Sleep -Seconds 6
   Measure-Shell "$label-after" $names 10
 }
+# The same steps for either shell: 45 s to settle, 60 s of an idle desktop, a busy stretch (20 folder windows one after the
+# other, Start opened 15 times), 20 s of rest, and the weight that is left. $open opens a folder, $start opens and closes Start.
+function Weigh-Shell([string]$label, [string[]]$names, [scriptblock]$open, [scriptblock]$start) {
+  Start-Sleep -Seconds 45; Measure-Shell "$label-idle60" $names 60; Measure-Shell "$label-dwm-idle" @('dwm.exe') 10
+  $dirs = 'C:\Windows', 'C:\Program Files', 'C:\Users', 'C:\Windows\System32'; $opened = 0
+  foreach ($i in 0..19) {
+    $had = [Desk]::All() | Where-Object Visible | ForEach-Object { $_.H }
+    $fresh = { [Desk]::All() | Where-Object { $_.Visible -and -not $_.Cloaked -and $had -notcontains $_.H -and $_.R.R - $_.R.L -gt 300 } }
+    & $open $dirs[$i % 4]; if (Wait-Until { @(& $fresh).Count } 6) { $opened++ }
+    Start-Sleep -Milliseconds 500; & $fresh | ForEach-Object { [Desk]::Close($_.H) }; Start-Sleep -Milliseconds 300
+  }
+  $ms = foreach ($i in 1..15) { & $start }
+  "busy stretch: $opened of 20 folder windows, Start opened in ms: $(($ms | ForEach-Object { [math]::Round($_, 1) }) -join ', ')"
+  Start-Sleep -Seconds 20; Measure-Shell "$label-busy" $names 30
+}
 function Wait-Until([scriptblock]$ready, [int]$maxSeconds) {
   $clock = [Diagnostics.Stopwatch]::StartNew()
   while (-not (& $ready)) { if ($clock.Elapsed.TotalSeconds -gt $maxSeconds) { return $false }; Start-Sleep -Milliseconds 100 }

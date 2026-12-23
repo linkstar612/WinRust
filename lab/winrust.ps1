@@ -1,6 +1,7 @@
 # WinRust as the shell on a throwaway machine: Explorer goes, rs-shell.exe takes over. Pictures and weights go to LAB_OUT.
 # -Exes: the folder with topbar, reshell, rust-explorer, rs-shell, rs and rs-launcher. -Style: a name out of style.rs.
-param([Parameter(Mandatory)][string]$Exes, [string]$Style = 'startallback', [string]$Label = "winrust-$Style", [switch]$Search)
+# -Weigh: only the weight, idle and after use, and once more with Windows' own Start and search hosts ended.
+param([Parameter(Mandatory)][string]$Exes, [string]$Style = 'startallback', [string]$Label = "winrust-$Style", [switch]$Search, [switch]$Weigh)
 . "$PSScriptRoot\desk.ps1"
 [Desk]::Resize(1920, 1080); Start-Sleep -Seconds 2
 . "$PSScriptRoot\look.ps1"
@@ -14,6 +15,17 @@ Stop-Process -Name $gone -Force -ErrorAction SilentlyContinue; Start-Sleep -Seco
 $had = (Get-Process).Id
 Start-Process "$home2\rs-shell.exe" -WorkingDirectory $home2
 "bar up: $(Wait-Until { [Desk]::Up('topbar') } 40)"
+$startX = @{ startallback = 28; win7 = 24; 'win11-dark' = 884 }[$Style]; if (-not $startX) { $startX = 884 }
+function Close-Fly { foreach ($i in 1..4) { if (-not [Desk]::Up('topbar_fly')) { return }; [Desk]::Key(0x1B); [void](Wait-Until { -not [Desk]::Up('topbar_fly') } 1) } }
+if ($Weigh) {
+  $own = 'rs-shell.exe', 'topbar.exe', 'reshell.exe', 'rust-explorer.exe', 'ShellAppRuntime.exe'
+  Weigh-Shell $Label ($own + $script:shellNames) { param($d) Start-Process "$home2\rust-explorer.exe" "`"$d`"" } { [Desk]::TimeStart('topbar_fly', 200, $startX, 1060); Start-Sleep -Milliseconds 500; Close-Fly; Start-Sleep -Milliseconds 300 }
+  Stop-Process -Name StartMenuExperienceHost, SearchHost -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 40; Measure-Shell "$Label-hosts-ended" ($own + $script:shellNames) 20
+  [void][Desk]::TimeStart('topbar_fly', 200, $startX, 1060); Start-Sleep -Seconds 1; Close-Fly; Start-Process ms-settings:about; Start-Sleep -Seconds 12
+  Measure-Shell "$Label-hosts-later" ($own + $script:shellNames) 5
+  'WINRUST-EXIT 0'; exit 0
+}
 Start-Sleep -Seconds 12
 Save-Picture "$Label-desktop"
 "-- started since"; Get-Process | Where-Object { $had -notcontains $_.Id } | Format-Table ProcessName, Id, @{ n = 'commitMB'; e = { [math]::Round($_.PrivateMemorySize64 / 1MB, 1) } }, Path -AutoSize | Out-String -Width 200 | Write-Host
@@ -21,8 +33,6 @@ Show-Windows $Label (Get-Process topbar, reshell, rust-explorer, rs-shell -Error
 $names = @('rs-shell.exe', 'topbar.exe', 'reshell.exe', 'rust-explorer.exe', 'ShellAppRuntime.exe') + $script:shellNames
 Measure-Shell $Label $names
 Measure-Folders $Label $names { param($d) Start-Process "$home2\rust-explorer.exe" "`"$d`"" }
-$startX = @{ startallback = 28; win7 = 24; 'win11-dark' = 884 }[$Style]; if (-not $startX) { $startX = 884 }
-function Close-Fly { foreach ($i in 1..4) { if (-not [Desk]::Up('topbar_fly')) { return }; [Desk]::Key(0x1B); [void](Wait-Until { -not [Desk]::Up('topbar_fly') } 1) } }
 $t = foreach ($i in 1..8) { $ms = [Desk]::TimeStart('topbar_fly', 200, $startX, 1060); Start-Sleep -Milliseconds 900; if ($i -eq 2) { Save-Picture "$Label-start" }; Close-Fly; Start-Sleep -Milliseconds 400; [math]::Round($ms, 1) }
 "Start opens in ms: $($t -join ', ')"
 [void][Desk]::TimeStart('topbar_fly', 200, $startX, 1060); Start-Sleep -Milliseconds 700
