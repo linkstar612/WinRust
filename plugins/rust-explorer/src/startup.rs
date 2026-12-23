@@ -9,6 +9,18 @@ pub(super) fn start_target() -> (PathBuf, Option<String>) {
     parse_start_target(env::args().skip(1))
 }
 
+/// `--search <text>`: what the window searches for once it is up.
+pub(super) fn search_wanted() -> Option<String> {
+    parse_search(env::args().skip(1))
+}
+
+pub(super) fn parse_search(mut args: impl Iterator<Item = String>) -> Option<String> {
+    if args.next()? != "--search" {
+        return None;
+    }
+    Some(args.collect::<Vec<_>>().join(" ").trim().to_string()).filter(|q| !q.is_empty())
+}
+
 pub(super) fn parse_start_target(args: impl Iterator<Item = String>) -> (PathBuf, Option<String>) {
     let mut explicit_select = false;
     let mut rest: Vec<String> = Vec::new();

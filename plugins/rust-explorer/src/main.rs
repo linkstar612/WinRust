@@ -1,4 +1,5 @@
 // rust-explorer [path] [--new-window] — file manager window (Explorer replacement).
+// rust-explorer --search <text> - the same with a search already running: "See more results" of topbar's classic Start.
 // Virtual list (LVS_OWNERDATA, only visible rows are asked for text/icon), system icons, tabs,
 // IFileOperation (recycle bin / undo / elevation prompts), real shell context menu with submenus, OLE drag and drop.
 // Keys: Enter open, Backspace up, F2 rename, Del / Ctrl+D recycle, Ctrl+Z undo, Ctrl+Y redo, Ctrl+C/X/V copy/cut/paste,
@@ -773,8 +774,9 @@ fn main() {
     if env::args().nth(1).as_deref() == Some("--settings") {
         return winrust_common::settings::open_and_wait(&env::args().nth(2).unwrap_or_default());
     }
-    let bin = bin_wanted();
-    if let Some(t) = namespace_target().filter(|t| !bin && !is_this_pc_address(t)) {
+    let find = search_wanted().is_some(); // what follows is text, not an address
+    let bin = !find && bin_wanted();
+    if let Some(t) = namespace_target().filter(|t| !bin && !find && !is_this_pc_address(t)) {
         // control.exe opens its own window; explorer.exe given a namespace address opens it directly (no folder verb involved)
         // Only the "open" verb of folders is ours: control.exe and explorer.exe <address> both come back here through it
         // (an endless control.exe <-> rust-explorer loop, flickering cursor). The "explore" verb still has Explorer's own
@@ -802,7 +804,7 @@ fn main() {
     } else {
         None
     };
-    let new_window = env::args().skip(1).any(|arg| arg == "--new-window");
+    let new_window = find || env::args().skip(1).any(|arg| arg == "--new-window");
     if !bin && !new_window && !desktop && single_marker().exists() && give_to_open_window() { return; }
     sh::init();
     if !bin { pins::import_explorer_once(&pins::known_folders()); }
@@ -986,6 +988,16 @@ mod tests {
     #[test]
     fn copy_as_path_quotes_each_on_its_own_line() {
         assert_eq!(super::path_text(&[r"C:\a b\x.txt".into(), r"C:\y".into()]), "\"C:\\a b\\x.txt\"\r\n\"C:\\y\"");
+    }
+
+    #[test]
+    fn a_search_is_taken_as_it_was_typed() {
+        let parse = |items: &[&str]| super::parse_search(items.iter().map(|s| s.to_string()));
+        assert_eq!(parse(&["--search", "notes 2026"]), Some("notes 2026".into()));
+        assert_eq!(parse(&["--search", "shell:", "a b"]), Some("shell: a b".into()));
+        assert_eq!(parse(&["--search", " "]), None);
+        assert_eq!(parse(&["C:\\notes", "--search", "x"]), None);
+        assert_eq!(parse(&[]), None);
     }
 
     #[test]

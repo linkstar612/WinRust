@@ -111,6 +111,20 @@ pub(crate) fn pitch() -> i32 {
     if typed() { HIT } else { ROW }
 }
 
+/// Where the list stands when it is scrolled by `sy`: it moves by whole rows, and the first step takes the room above the first
+/// program with it.
+pub(crate) fn whole(sy: i32) -> i32 {
+    match sy / pitch() {
+        0 => 0,
+        n => n * pitch() + if typed() { 0 } else { 20 },
+    }
+}
+
+/// The last of those places, where `over` px of the rows do not fit.
+pub(crate) fn end(over: i32) -> i32 {
+    if typed() { (over + HIT - 1) / HIT * HIT } else { whole(over) }
+}
+
 pub(crate) fn rows_bottom(h: i32) -> i32 {
     if typed() { h - FOOT - MORE } else { h - FOOT - BACK }
 }
@@ -265,10 +279,14 @@ fn encoded(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
-/// "See more results": Windows' own search for what is typed, in a folder window.
+/// "See more results": a search for what is typed in a folder window, Windows' own or the file manager's that took its place. Windows
+/// shows its results as a folder, and with folders registered to another file manager it ends in an error box.
 pub(crate) unsafe fn more() {
     let q = QUERY.with_borrow(|q| q.trim().to_string());
     close();
+    if crate::i18n::file_manager().is_some_and(|exe| crate::i18n::launch::executable_args(&exe, &["--search", &q])) {
+        return;
+    }
     cascade::open_item(&format!("search-ms:query={}&", encoded(&q)));
 }
 
@@ -635,6 +653,14 @@ mod tests {
         assert_eq!(edges(more_rect(H)), (8, 928, 253, 952));
         assert_eq!(edges(line(row(6, 0), (24, 3), 16)), (32, 141, 240, 157)); // its name, on the reference's px
         assert_eq!(encoded("a b&c"), "a%20b%26c");
+    }
+
+    #[test]
+    fn the_list_stops_where_startallbacks_does() {
+        let over = |rows: i32| (rows * ROW - (rows_bottom(H) - TOP)).max(0);
+        let last = end(over(57)); // as many programs and folders as in the reference pictures
+        assert_eq!([66, 86 + 66, 152 + 66, 284 + 66].map(|sy| whole(sy.min(last))), [86, 152, 218, 350]);
+        assert_eq!((last, end(over(56)), end(over(42)), whole(86 - 66)), (350, 328, 0, 0));
     }
 
     #[test]

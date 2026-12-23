@@ -118,6 +118,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
         load(h, start);
         // the list is still 0x0 here, so scrolling to the row now is lost: select it once the window is shown and sized
         if let Some(name) = pick { let _ = wm::SELECT.post(h as isize, name); }
+        if !desk() && search_wanted().is_some() { PostMessageW(h, wm::WM_UI, 30, 0); }
         if desk() {
             use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Videos};
             let mut dirs: Vec<PathBuf> = [&FOLDERID_Desktop, &FOLDERID_Downloads, &FOLDERID_Documents, &FOLDERID_Pictures, &FOLDERID_Music, &FOLDERID_Videos].iter().filter_map(|id| sh::known_dir(id)).collect();
@@ -190,6 +191,10 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             28 => tab_detach(h, lp as usize), // a tab was dragged out of the bar: open it in a new window
             29 => tab_give(h, lp as usize), // a tab was dropped on another explorer window: remove it, or close this window if it was the last
             21 => { if let Some(p) = ui::crumb_path(lp as usize) { load(h, p); } } // a part of the path in the address pill
+            30 => if let Some(q) = search_wanted() { // --search: every drive with a search service, else the user's folder
+                ui::set_search_scope(SearchScope::All);
+                search(h, &q);
+            }
             _ => {}
         }
         0
