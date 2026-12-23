@@ -172,7 +172,9 @@ pub(super) unsafe fn load_pin_files(files: Vec<PathBuf>, replacement: Option<&st
         if let Some(rx) = replacement.filter(|rx| file_manager::is_alias(Some(&lnk), &target, &args, &aumid, rx)) {
             if !manager_seen {
                 let target = rx.to_string_lossy().into_owned();
-                let icon = lnk_icon(&wide(&target), &target);
+                // the StartAllBack look keeps Windows' folder on it
+                let face = if sab::on() { winrust_common::launch::system_program("explorer.exe") } else { target.clone() };
+                let icon = lnk_icon(&wide(&face), &face);
                 pins.push(Pin { lnk, target: target.to_lowercase(), args, aumid, icon, file_manager: true });
                 manager_seen = true;
             }
