@@ -251,7 +251,10 @@ fn run_shell() {
     let mut mm = MINIMIZEDMETRICS { cbSize: size_of::<MINIMIZEDMETRICS>() as u32, iWidth: 0, iHorzGap: 0, iVertGap: 0, iArrange: ARW_HIDE };
     unsafe { SystemParametersInfoW(SPI_SETMINIMIZEDMETRICS, mm.cbSize, &mut mm as *mut _ as _, 0) };
     // the desktop is blank without explorer: repaint the user's wallpaper (again below, once the session has settled)
-    thread::spawn(set_wallpaper); // the first conversion takes a second or two; do not hold up autostart
+    // the first conversion takes a second or two: only a new account, whose desktop would stay black, waits for it
+    let first = !winrust_common::wallpaper::has_copy();
+    let wp = thread::spawn(set_wallpaper);
+    if first { let _ = wp.join(); }
     // the desktop first: with no explorer the screen stays black until it is up
     let desktop = dir().join("rust-explorer.exe");
     // the rust-explorer desktop: class "Progman" (so Wallpaper Engine finds it), title "rs-desktop" (explorer's is "Program Manager")

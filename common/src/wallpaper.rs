@@ -46,6 +46,11 @@ fn copy_path() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|b| PathBuf::from(b).join("rs-shell").join("wallpaper.bmp"))
 }
 
+/// There is a copy to paint, be it an old one.
+pub fn has_copy() -> bool {
+    copy_path().is_some_and(|p| p.is_file())
+}
+
 fn modified(p: &Path) -> Option<SystemTime> {
     std::fs::metadata(p).and_then(|m| m.modified()).ok()
 }
