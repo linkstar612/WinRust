@@ -1,4 +1,8 @@
-# The owner-side look settings (dark, no search box on the bar) for the current user, out of sab-settings.json.
+# The owner-side look settings (dark, no search box on the bar) for the current user, out of sab-settings.json, and a Start menu folder
+# with a folder in it.
+$nest = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\A Lab"; New-Item -ItemType Directory -Force "$nest\Inner" | Out-Null
+$shell = New-Object -ComObject WScript.Shell
+foreach ($n in 'Outer One', 'Inner\Inner One', 'Inner\Inner Two') { $l = $shell.CreateShortcut("$nest\$n.lnk"); $l.TargetPath = "$env:SystemRoot\System32\$(@{ 'Outer One' = 'charmap'; 'Inner\Inner One' = 'dxdiag'; 'Inner\Inner Two' = 'mstsc' }[$n]).exe"; $l.Save() }
 $s = Get-Content "$PSScriptRoot\sab-settings.json" -Raw | ConvertFrom-Json
 function Set-Values($key, $values) {
   if (-not (Test-Path $key)) { New-Item $key -Force | Out-Null }

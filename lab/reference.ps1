@@ -1,13 +1,15 @@
 # One phase: stock Explorer (-Phase stock), Explorer with StartAllBack set up like lab\sab-settings.json (-Phase sab),
-# close pictures of that setup's menus and highlights (-Phase details), or only its weight, idle and after use (-Phase weigh).
+# close pictures of that setup's menus and highlights (-Phase details), its tray with three input languages (-Phase input), or only its
+# weight, idle and after use (-Phase weigh).
 # Pictures and weights go to LAB_OUT.
-param([ValidateSet('stock', 'sab', 'details', 'weigh')][string]$Phase = 'sab')
+param([ValidateSet('stock', 'sab', 'details', 'input', 'weigh')][string]$Phase = 'sab')
 . "$PSScriptRoot\desk.ps1"
 [Desk]::Resize(1920, 1080); Start-Sleep -Seconds 3
 "session: $((Get-Process -Id $PID).SessionId), user $env:USERNAME, os $([Environment]::OSVersion.Version)"
 Get-Process | Where-Object { $_.ProcessName -match 'explorer|StartMenu|Search|Shell|TextInput|sihost|dwm' } | Format-Table ProcessName, Id, SessionId -AutoSize | Out-String | Write-Host
 if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe; [void](Wait-Until { [Desk]::Up('Shell_TrayWnd') } 20) }
 . "$PSScriptRoot\look.ps1"
+if ($Phase -eq 'input') { . "$PSScriptRoot\input.ps1"; Add-Languages }
 # some windows, so the bar has running buttons
 Start-Process notepad.exe; Start-Process mspaint.exe -ErrorAction SilentlyContinue; Start-Sleep -Seconds 3
 if ($Phase -eq 'stock') {
@@ -35,6 +37,7 @@ if ($Phase -eq 'weigh') {
   Weigh-Shell 'startallback' $script:shellNames { param($d) Start-Process explorer.exe $d } { param([bool]$see) if ($see) { [Desk]::SeeStart(28, 1060, 400, 700) } else { [Desk]::TimeStart('DV2ControlHost', 200, 28, 1060) }; Start-Sleep -Milliseconds 500; Close-Start; Start-Sleep -Milliseconds 300 }
   'REFERENCE-EXIT 0'; exit 0
 }
+if ($Phase -eq 'input') { Save-Inputs; 'REFERENCE-EXIT 0'; exit 0 }
 if ($Phase -eq 'details') {
   $docs = [Environment]::GetFolderPath('MyDocuments')
   foreach ($n in 'Alpha', 'Beta') { New-Item -ItemType Directory -Force "$docs\$n" | Out-Null; Set-Content "$docs\$n\inside.txt" 'x' }
@@ -44,6 +47,10 @@ if ($Phase -eq 'details') {
   Shot 'd-folder-hover' 100 572
   Shot 'd-folder-open' 100 572 -click
   Close-Start; Open-Start; [Desk]::Wheel(100, 572, 40); Shot 'd-list-end' 100 572
+  # a folder in a folder: the outer one is the row below 7-Zip
+  Close-Start; Open-Start; Shot 'd-nest' 100 594 -click; Shot 'd-nest-first' 100 616 -click
+  Close-Start; Open-Start; Shot 'd-nest-again' 100 594 -click; Shot 'd-nest-second' 100 638 -click
+  Close-Start; Open-Start; Shot 'd-two' 100 572 -click; Shot 'd-two-open' 100 638 -click; Shot 'd-two-closed' 100 572 -click
   "-- Windows' own Start menu folders: name on disk, attributes, what is in them"
   foreach ($r in "$env:ProgramData\Microsoft\Windows\Start Menu\Programs", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs") {
     Get-ChildItem $r -Force | Where-Object { $_.Name -match '^(Acc|Adm|Sys|Win|Star|Main)' } | ForEach-Object { "$($_.FullName.Substring($r.Length - 20)) [$($_.Attributes)] $(if ($_.PSIsContainer) { (Get-ChildItem $_.FullName -Recurse -Force | ForEach-Object { $_.FullName.Substring($_.FullName.IndexOf('Programs') + 9) }) -join ' | ' })" }

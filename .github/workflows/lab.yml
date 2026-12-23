@@ -1,6 +1,6 @@
 # The bench of the startallback branch: builds the shell parts, then pictures and weighs each shell on a throwaway machine.
 # Independent parts run at the same time. A commit message with [ref] runs the stock and StartAllBack phases too,
-# [details] on the lab-ref branch only the close pictures of StartAllBack's menus. [weigh]: only the weights, idle and after
+# [details] on the lab-ref branch only StartAllBack's close pictures and its tray with three input languages. [weigh]: only the weights, idle and after
 # use, of StartAllBack and of the startallback look, on three machines each.
 name: lab
 on:
@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        phase: ${{ fromJSON(contains(github.event.head_commit.message, '[details]') && '["details"]' || contains(github.event.head_commit.message, '[weigh]') && '["weigh"]' || '["stock","sab"]') }}
+        phase: ${{ fromJSON(contains(github.event.head_commit.message, '[details]') && '["details","input"]' || contains(github.event.head_commit.message, '[weigh]') && '["weigh"]' || '["stock","sab"]') }}
         machine: ${{ fromJSON(contains(github.event.head_commit.message, '[weigh]') && '[1,2,3]' || '[1]') }}
     steps:
       - uses: actions/checkout@v4
